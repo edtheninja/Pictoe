@@ -170,3 +170,111 @@ export function withExifSegment(jpeg: Uint8Array, exifSegment: Uint8Array): Uint
   }
   return out;
 }
+
+// --- Colour profiles (ICC) --------------------------------------------------------------------
+
+const ICC_HEADER = [0x49, 0x43, 0x43, 0x5f, 0x50, 0x52, 0x4f, 0x46, 0x49, 0x4c, 0x45, 0x00]; // "ICC_PROFILE\0"
+const ICC_PREFIX = ICC_HEADER.length + 2; // the header, then this piece's number and the piece count
+/** The most profile bytes one segment can hold. */
+export const MAX_ICC_PIECE = MAX_SEGMENT_PAYLOAD - ICC_PREFIX;
+
+export const isIccSegment = (bytes: Uint8Array, s: JpegSegment) =>
+  s.marker === MARKER.APP2 &&
+  s.payloadEnd - s.payloadStart >= ICC_PREFIX &&
+  startsWith(bytes, s.payloadStart, ICC_HEADER);
+
+/**
+ * The embedded colour profile, put back together from its segments (a big one is split over
+ * several, numbered). Null when there is none, or the pieces don't add up to a whole profile.
+ */
+export function findIccProfile(bytes: Uint8Array, layout: JpegLayout): Uint8Array | null {
+  const pieces = layout.segments.filter((s) => isIccSegment(bytes, s));
+  if (pieces.length === 0) return null;
+  const count = bytes[pieces[0]!.payloadStart + ICC_HEADER.length + 1]!;
+  if (count === 0 || pieces.length !== count) return null;
+  const bySeq = new Map<number, Uint8Array>();
+  for (const s of pieces) {
+    const seq = bytes[s.payloadStart + ICC_HEADER.length]!;
+    if (
+      bytes[s.payloadStart + ICC_HEADER.length + 1] !== count ||
+      seq < 1 ||
+      seq > count ||
+      bySeq.has(seq)
+    ) {
+      return null;
+    }
+    bySeq.set(seq, bytes.subarray(s.payloadStart + ICC_PREFIX, s.payloadEnd));
+  }
+  const parts: Uint8Array[] = [];
+  for (let i = 1; i <= count; i++) {
+    const part = bySeq.get(i);
+    if (!part) return null;
+    parts.push(part);
+  }
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) {
+    out.set(p, at);
+    at += p.length;
+  }
+  return out;
+}
+
+/** The segments that carry this profile, in order. Throws if it would need more than 255. */
+export function buildIccSegments(profile: Uint8Array): Uint8Array[] {
+  const count = Math.max(1, Math.ceil(profile.length / MAX_ICC_PIECE));
+  if (count > 255) throw new RangeError("ICC profile too large for a JPEG");
+  const segments: Uint8Array[] = [];
+  for (let i = 0; i < count; i++) {
+    const piece = profile.subarray(i * MAX_ICC_PIECE, (i + 1) * MAX_ICC_PIECE);
+    const payload = new Uint8Array(ICC_PREFIX + piece.length);
+    payload.set(ICC_HEADER, 0);
+    payload[ICC_HEADER.length] = i + 1;
+    payload[ICC_HEADER.length + 1] = count;
+    payload.set(piece, ICC_PREFIX);
+    segments.push(buildSegment(MARKER.APP2, payload));
+  }
+  return segments;
+}
+
+/**
+ * Puts a colour profile into a JPEG, after the JFIF and EXIF segments, where other programs put
+ * it. Any profile the file already had is dropped, so there is exactly one. The picture data is
+ * copied byte for byte. Returns the bytes unchanged if they aren't a JPEG this can walk.
+ */
+export function withIccSegments(jpeg: Uint8Array, segments: Uint8Array[]): Uint8Array {
+  const layout = readJpegLayout(jpeg);
+  if (!layout) return jpeg;
+  let insertAt = 2;
+  for (const s of layout.segments) {
+    // The run of APP0 (JFIF) and APP1 (EXIF) segments right after the start marker.
+    if ((s.marker === MARKER.APP0 || s.marker === MARKER.APP1) && s.start === insertAt)
+      insertAt = s.end;
+    else break;
+  }
+  const old = layout.segments.filter((s) => isIccSegment(jpeg, s));
+
+  const pieces: Uint8Array[] = [];
+  let cursor = 0;
+  const copyTo = (to: number) => {
+    if (to > cursor) pieces.push(jpeg.subarray(cursor, to));
+    cursor = Math.max(cursor, to);
+  };
+  const skip = (s: JpegSegment) => {
+    copyTo(s.start);
+    cursor = Math.max(cursor, s.end);
+  };
+  old.filter((s) => s.start < insertAt).forEach(skip);
+  copyTo(insertAt);
+  pieces.push(...segments);
+  old.filter((s) => s.start >= insertAt).forEach(skip);
+  copyTo(jpeg.length);
+
+  const out = new Uint8Array(pieces.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of pieces) {
+    out.set(p, at);
+    at += p.length;
+  }
+  return out;
+}

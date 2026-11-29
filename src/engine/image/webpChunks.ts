@@ -181,3 +181,31 @@ export function withExifWebpChunk(
   }
   return out;
 }
+
+// --- Colour profile --------------------------------------------------------------------------
+
+const MAX_ICCP_BYTES = 2_000_000;
+
+/**
+ * The embedded colour profile of a WebP (an ICCP chunk), or null. In a WebP the profile comes
+ * before the picture data, so this stops at the first image chunk and never reads the picture.
+ */
+export async function findWebpIcc(reader: RangeReader): Promise<Uint8Array | null> {
+  let pos = 12;
+  for (let i = 0; i < MAX_CHUNKS; i++) {
+    if (pos + 8 > reader.size) return null;
+    const head = await reader.read(pos, 8);
+    if (head.length < 8) return null;
+    const type = ascii(head, 0);
+    const length = u32le(head, 4);
+    if (pos + 8 + length > reader.size) return null;
+    if (type === "ICCP") {
+      if (length > MAX_ICCP_BYTES) return null;
+      const data = await reader.read(pos + 8, length);
+      return data.length === length ? data : null;
+    }
+    if (type === "VP8 " || type === "VP8L" || type === "ANMF") return null;
+    pos += 8 + length + (length & 1);
+  }
+  return null;
+}

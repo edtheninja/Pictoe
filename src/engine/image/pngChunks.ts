@@ -126,3 +126,81 @@ export function withExifChunk(png: Uint8Array, tiff: Uint8Array): Uint8Array {
   }
   return out;
 }
+
+// --- Colour information ----------------------------------------------------------------------
+
+/** The most compressed profile data worth reading: real profiles are a few KB to a few hundred. */
+const MAX_ICCP_BYTES = 2_000_000;
+
+export type PngColour = {
+  /** The file says it is sRGB (an sRGB chunk). */
+  srgb: boolean;
+  /** An embedded profile (an iCCP chunk): its name and its still-compressed data. */
+  iccp: { name: string; compressed: Uint8Array } | null;
+};
+
+/**
+ * The colour chunks a PNG declares. Colour chunks must come before the picture data, so this reads
+ * chunk headers only up to the first IDAT and never touches the picture.
+ */
+export async function findPngColour(reader: RangeReader): Promise<PngColour> {
+  const found: PngColour = { srgb: false, iccp: null };
+  let pos = 8;
+  for (let i = 0; i < MAX_CHUNKS; i++) {
+    if (pos + 12 > reader.size) break;
+    const head = await reader.read(pos, 8);
+    if (head.length < 8) break;
+    const length = u32be(head, 0);
+    const type = type4(head, 4);
+    if (pos + 12 + length > reader.size || type === "IDAT" || type === "IEND") break;
+    if (type === "sRGB") found.srgb = true;
+    if (type === "iCCP" && length <= MAX_ICCP_BYTES && !found.iccp) {
+      const data = await reader.read(pos + 8, length);
+      const end = data.indexOf(0); // the profile's name, then a NUL, a method byte, then zlib data
+      if (end >= 1 && end <= 79 && data.length === length && data[end + 1] === 0) {
+        found.iccp = {
+          name: Array.from(data.subarray(0, end), (c) => String.fromCharCode(c)).join(""),
+          compressed: data.slice(end + 2),
+        };
+      }
+    }
+    pos += 12 + length;
+  }
+  return found;
+}
+
+/**
+ * The PNG tagged as sRGB: an sRGB chunk, plus the matching gAMA and cHRM chunks the PNG standard
+ * asks for so that programs that don't know sRGB still get it right. These replace any other colour
+ * chunks (iCCP, sRGB, gAMA, cHRM), because a PNG must not carry two different statements about its
+ * colour. Placed right after the header, before anything else. Same bytes back if not a PNG.
+ */
+export function withSrgbChunks(png: Uint8Array): Uint8Array {
+  const chunks = walk(png);
+  if (!chunks || chunks[0]?.type !== "IHDR") return png;
+  const u32 = (...values: number[]) => {
+    const out = new Uint8Array(values.length * 4);
+    const view = new DataView(out.buffer);
+    values.forEach((v, i) => view.setUint32(i * 4, v, false));
+    return out;
+  };
+  const tags = [
+    buildChunk("gAMA", u32(45455)),
+    buildChunk("cHRM", u32(31270, 32900, 64000, 33000, 30000, 60000, 15000, 6000)),
+    buildChunk("sRGB", Uint8Array.of(0)), // perceptual, the usual intent
+  ];
+  const drop = new Set(["iCCP", "sRGB", "gAMA", "cHRM"]);
+  const pieces: Uint8Array[] = [png.subarray(0, 8)];
+  chunks.forEach((c, i) => {
+    if (drop.has(c.type)) return;
+    pieces.push(png.subarray(c.start, c.end));
+    if (i === 0) pieces.push(...tags);
+  });
+  const out = new Uint8Array(pieces.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of pieces) {
+    out.set(p, at);
+    at += p.length;
+  }
+  return out;
+}

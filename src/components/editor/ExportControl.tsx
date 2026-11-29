@@ -14,6 +14,12 @@ import {
 } from "@/engine/image/exportFilename";
 import { canEncode, resolveExportOutcome } from "@/engine/image/exportFormat";
 import {
+  describeSourceColour,
+  readSourceColour,
+  withSrgbTag,
+  type SourceColour,
+} from "@/engine/image/colourProfile";
+import {
   photoInfoChoice,
   photoInfoExportOptions,
   readPhotoInfo,
@@ -91,6 +97,21 @@ export function ExportControl() {
     };
   }, [sourceBlob]);
   const infoChoice = photoInfoChoice(format, photoInfo);
+  // The colour profile the photo came in with, so a wide-gamut photo can be explained. undefined
+  // while the original file is still being read.
+  const [sourceColour, setSourceColour] = useState<SourceColour | undefined>(undefined);
+  useEffect(() => {
+    setSourceColour(undefined);
+    if (!sourceBlob) return;
+    let alive = true;
+    readSourceColour(sourceBlob).then((colour) => {
+      if (alive) setSourceColour(colour);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [sourceBlob]);
+  const colourNote = describeSourceColour(sourceColour);
   const busy = state.processing === "exporting";
 
   const quality =
@@ -220,6 +241,9 @@ export function ExportControl() {
         if (blob === encoded)
           infoNote = "Pictoe couldn't add the photo info, so it saved the file without it.";
       }
+      // Say sRGB in the file itself (a profile in a JPEG, the sRGB chunk in a PNG), so no program
+      // has to guess. If that can't be done the file is saved as it was: untagged still means sRGB.
+      blob = await withSrgbTag(blob);
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
@@ -454,6 +478,15 @@ export function ExportControl() {
               ))}
             </div>
           )}
+
+          <p className="mb-sm text-[12px] uppercase tracking-[0.14em] text-text-muted">Colour</p>
+          <div className="mb-lg flex flex-col gap-xs text-[12px] text-text-muted">
+            <p>
+              Saved as sRGB, the colour space browsers and most screens use
+              {format === "image/webp" ? "." : ", and the file says so."}
+            </p>
+            {colourNote && <p role="note">{colourNote}</p>}
+          </div>
 
           <p className="mb-sm text-[12px] uppercase tracking-[0.14em] text-text-muted">
             Photo info
