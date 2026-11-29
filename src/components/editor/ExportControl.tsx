@@ -291,7 +291,10 @@ export function ExportControl() {
           aria-label="Export options"
           sideOffset={8}
           align="end"
-          className="z-50 w-64 rounded-lg border border-border bg-surface-elevated p-lg shadow-strong"
+          collisionPadding={8}
+          // The panel is tall (format, quality, size, file name, colour, photo info), so on a short
+          // window it must stop at the screen's edge and scroll, or "Save image" is out of reach.
+          className="z-50 max-h-[var(--radix-popover-content-available-height)] w-64 overflow-y-auto overscroll-contain rounded-lg border border-border bg-surface-elevated p-lg shadow-strong"
         >
           <p className="mb-sm text-[12px] uppercase tracking-[0.14em] text-text-muted">Format</p>
           <div className="mb-lg flex gap-xs">

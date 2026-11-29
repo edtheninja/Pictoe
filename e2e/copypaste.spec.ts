@@ -73,8 +73,19 @@ test.describe("copy and paste edits", () => {
     await tool(page, "Presets");
     await copyButton(page).click();
 
-    await openTestPhoto(page); // reloads the page: only storage can carry the look over
+    // Reload: only storage can carry the copied look over. The photo itself comes back too (the
+    // session is saved shortly after each edit), so wait for that save before reloading.
+    await page.waitForTimeout(1500);
+    await page.reload({ waitUntil: "networkidle" });
+    await expect(page.locator(IMAGE)).toBeVisible();
     await tool(page, "Presets");
+    // The page restores the same photo with the same edit, so pasting would change nothing and
+    // Paste is correctly off. What carried over is the copied look itself, which the panel names.
+    await expect(page.getByText(/Copied: curves/)).toBeVisible();
+    await expect(pasteButton(page)).toBeDisabled();
+
+    // On a photo with a different look, the copied look can be pasted.
+    await page.getByRole("button", { name: "Warm Film", exact: true }).click();
     await expect(pasteButton(page)).toBeEnabled();
   });
 

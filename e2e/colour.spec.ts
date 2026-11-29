@@ -38,18 +38,18 @@ test.describe("colour profiles", () => {
     await expect(page.getByText(/Pictoe works in sRGB/)).toBeVisible();
   });
 
-  test("a photo that is already sRGB, grey or untagged gets no explanation", async ({ page }) => {
-    for (const [file, name, mime] of [
-      [srgbIccPng, "srgb.png", "image/png"],
-      [grayJpeg, "gray.jpg", "image/jpeg"],
-      [canvasOutput, "plain.jpg", "image/jpeg"],
-    ] as const) {
+  for (const [label, file, name, mime] of [
+    ["sRGB", srgbIccPng, "srgb.png", "image/png"],
+    ["grey", grayJpeg, "gray.jpg", "image/jpeg"],
+    ["untagged", canvasOutput, "plain.jpg", "image/jpeg"],
+  ] as const) {
+    test(`a ${label} photo gets no explanation`, async ({ page }) => {
       await openFile(page, file, name, mime);
       await openExport(page);
       await expect(page.getByText("Saved as sRGB", { exact: false })).toBeVisible();
       await expect(page.getByText(/colour profile/)).toHaveCount(0);
-    }
-  });
+    });
+  }
 
   test("the browser really converts a wide-gamut photo to sRGB when it opens it", async ({
     page,
@@ -57,10 +57,14 @@ test.describe("colour profiles", () => {
     // A flat (200, 100, 50) in ProPhoto RGB. Colour managed, it is (255, 80, 47) in sRGB (worked
     // out with lcms); unmanaged it would stay (200, 100, 50). This checks what the note claims.
     await openFile(page, prophotoJpeg, "prophoto.jpg", "image/jpeg");
-    const [r, g, b] = await pixelAt(page, { x: 0.5, y: 0.5 });
-    expect(r).toBeGreaterThan(245);
-    expect(Math.abs(g! - 80)).toBeLessThan(8);
-    expect(Math.abs(b! - 47)).toBeLessThan(8);
+    const centre = { x: 0.5, y: 0.5 };
+    // The canvas is visible before it is painted: wait for the first paint, then read it.
+    await expect.poll(async () => (await pixelAt(page, centre)).some((v) => v > 0)).toBe(true);
+    const [r, g, b] = await pixelAt(page, centre);
+    const seen = `the pixel was (${r}, ${g}, ${b})`;
+    expect(r, seen).toBeGreaterThan(245);
+    expect(Math.abs(g! - 80), seen).toBeLessThan(8);
+    expect(Math.abs(b! - 47), seen).toBeLessThan(8);
   });
 
   test("a JPEG export says sRGB, even when the photo came in as another profile", async ({
@@ -83,11 +87,13 @@ test.describe("colour profiles", () => {
     expect(await colourOf(bytes)).toEqual({ kind: "srgb" });
   });
 
-  test("a WebP export is left as it is: no profile means sRGB there", async ({ page }) => {
+  test("a WebP export is sRGB, and Pictoe adds nothing to it", async ({ page }) => {
     await openFile(page, adobeJpeg, "adobe.jpg", "image/jpeg");
     await openExport(page, "WebP");
     const bytes = await save(page);
     expect(sniffFormat(bytes)).toBe("webp");
-    expect(await colourOf(bytes)).toEqual({ kind: "none" });
+    // Chrome's own WebP encoder already embeds an sRGB profile; where it doesn't, no profile means
+    // sRGB. Either way the result is sRGB, never the Adobe profile the photo came in with.
+    expect(["none", "srgb"]).toContain((await colourOf(bytes)).kind);
   });
 });

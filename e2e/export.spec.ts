@@ -114,4 +114,25 @@ test.describe("export size", () => {
     await pixels.pressSequentially("0123"); // "0" and digits are shortcuts elsewhere (zoom to fit)
     await expect(pixels).toHaveValue("0123");
   });
+
+  test("the Export panel fits a short window and scrolls, so Save image is always reachable", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 560 });
+    await openTestPhoto(page);
+    await page.getByRole("button", { name: "Export", exact: true }).click();
+    await page.getByRole("button", { name: "JPG", exact: true }).click(); // JPG has the quality row: the tallest layout
+
+    const panel = page.getByLabel("Export options");
+    const box = (await panel.boundingBox())!;
+    expect(box.y + box.height).toBeLessThanOrEqual(560); // never taller than the window
+    const scrolls = await panel.evaluate((el) => el.scrollHeight > el.clientHeight);
+    expect(scrolls).toBe(true); // so the rest is reached by scrolling
+
+    const saveButton = page.getByRole("button", { name: "Save image" });
+    await saveButton.scrollIntoViewIfNeeded();
+    await expect(saveButton).toBeInViewport();
+    const [download] = await Promise.all([page.waitForEvent("download"), saveButton.click()]);
+    expect(download.suggestedFilename()).toMatch(/\.jpg$/);
+  });
 });
