@@ -96,9 +96,9 @@ These are small, mostly cheap, and make everything after them safer. Do them bef
 - [x] **More mask shapes** (L): linear gradient and radial masks alongside the brush (model in step 7, handles in step 8)
 - [x] **Mask management** (M): rename, duplicate, reorder, invert, show/hide toggle, thumbnails
 - [x] **More per-area parameters** (M): highlights, shadows, clarity, sharpness, tint, alongside exposure, contrast, saturation, temperature (step 9)
-- [ ] **Full HSL** (M): hue and luminance per colour band (saturation per band already ships)
+- [x] **Full HSL** (M): hue and luminance per colour band (done: see step 5 below)
 - [x] **Curves**: RGB and luminance tone curves in the colour stage (`curves.ts`), with a pointer- and keyboard-driven editor in a new Curves tool; per-channel (R, G, B) curves are not built yet
-- [ ] **Colour grading** (M): shadows / mids / highlights wheels
+- [x] **Colour grading** (M): shadows / mids / highlights wheels (done: see step 6 below)
 - [x] **Tonal accuracy** (L): highlights, shadows, whites and blacks are true luminosity-weighted adjustments in the colour stage (`tonal.ts`), replacing the flat blend-mode layers
 
 **Done when:** a user can brighten a face with a radial mask, cool a sky with a gradient, and fine-tune greens with hue/saturation/luminance, all non-destructively and all surviving a reload. (Covered end to end by `e2e/donewhen.spec.ts`; step 10.)
@@ -317,7 +317,7 @@ Port the heaviest pixel loops (sharpen, colour-band saturation, mask compositing
 2. **Cloud AI:** is it a near-term goal at all? If yes, which provider and what budget? This gates all of M11.
 3. **Hosting:** Cloudflare (as the build is configured), or something else?
 4. **Lovable:** stay connected, or detach?
-5. **Areas in presets / history:** should a preset include local areas? Should the history panel list area edits?
+5. **Areas in presets / history:** *(decided 26 Nov 2026, see M10: presets and batch carry a look and never local areas; history becomes one timeline.)* Should a preset include local areas? Should the history panel list area edits?
 6. **Platform priority:** still desktop-first, or is mobile/Safari support a launch requirement (which would pull the M7 browser work forward)?
 7. **Backend hosting:** a container platform (Fly/Railway/VPS) or Cloudflare Workers via `workers-rs`? Workers has CPU/time limits that may not suit image jobs.
 8. **Abuse and cost control without accounts:** is a signed anonymous token plus rate limits and a spend cap enough, or do cloud features need a minimal sign-in? (The PRD currently lists accounts as a non-goal.)

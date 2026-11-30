@@ -15,11 +15,14 @@ The idea behind it is **progressive power**: complexity is revealed when you nee
 
 ### Editing
 - **14 non-destructive global adjustments**, grouped as **Light** (exposure, brightness, contrast, highlights, shadows, whites, blacks), **Color** (saturation, vibrance, temperature, tint) and **Detail** (clarity, sharpness, blur). Basic controls show first; "More controls" reveals the rest.
-- **Per-colour saturation** for red, orange, yellow, green, blue and purple, so you can lift the greens without touching skin tones.
+- **Colour mixer.** Hue, saturation and luminance for each of six colour bands (red, orange, yellow, green, blue, purple), so you can lift the greens without touching skin tones.
+- **Colour grading.** A tint and a brightness shift for the shadows, the mid-tones and the highlights, plus a balance control.
+- **Tone curves.** An RGB curve and a Luminance curve, each through up to 16 points you can drag or move with the arrow keys. Highlights, shadows, whites and blacks are weighted by each pixel's own brightness.
 - **Crop** with aspect-ratio presets, 90° rotation and horizontal flip.
-- **Local areas ("Local" tool).** Paint a region with a brush, then give that area its own exposure, contrast, saturation and temperature, with highlights, shadows, tint, clarity and sharpness behind "More controls". Stack as many areas as you like. The brush has adjustable size and softness, plus an eraser. Areas have their own undo/redo and are saved with your session.
+- **Local areas ("Local" tool).** Paint a region with a brush, or lay down a linear or radial gradient, then give that area its own exposure, contrast, saturation and temperature, with highlights, shadows, tint, clarity and sharpness behind "More controls". Stack as many areas as you like, and rename, duplicate, reorder, invert or hide them. The brush has adjustable size and softness, plus an eraser. Areas have their own undo/redo and are saved with your session.
 - **Heal and Clone.** The tool opens in Heal mode: tap a spot or paint over a blemish and Pictoe finds a clean place nearby to copy from and blends the patch into its surroundings. In Clone mode you pick the source yourself and the pixels are copied as they are. Every stroke is saved as data, so a whole drag is one undo step and the strokes follow your crop, rotation and flip.
-- **Presets.** Five built-in looks (Warm Film, Moody B&W, Vivid Pop, Cool Blue, Soft Portrait) plus your own, saved locally.
+- **Presets.** Five built-in looks (Warm Film, Moody B&W, Vivid Pop, Cool Blue, Soft Portrait) plus your own, saved locally. A preset you save records the adjustments and the tone curves. You can export your presets to a JSON file and import them again; an import repairs or skips anything it can't read and never overwrites a preset you have.
+- **Copy and paste edits.** Copy the look of one photo (every adjustment and both curves) and paste it onto another. Crop, rotation, healing and local areas stay with each photo.
 
 ### Control and safety
 - **Fully non-destructive.** Your original file is never modified. Every edit is structured data applied at render and export time.
@@ -36,6 +39,10 @@ Type what you want (*"make it warmer"*, *"add drama"*). Pictoe **proposes** a sp
 
 ### Export
 JPG, PNG or WebP. For JPG and WebP, choose High / Medium / Small or set a custom 1–100% quality. Choose the size too: the original, 75%, 50% or 25%, or a custom longest side in pixels (or a percent), with a live readout of the exact size that will be saved. Pictoe never enlarges a photo. Local areas are included in the exported image. Safari can't save WebP from a canvas, so Pictoe detects that and disables the WebP option there, and a saved file always has the extension of its real format.
+
+- **File name.** A template such as `{name}-{size}` (also `{date}`, `{time}`, `{width}`, `{height}`, `{format}`), with a live preview; the extension always comes from the real format. Unsafe characters are replaced, and the size tokens use the size actually saved.
+- **Photo info (opt-in).** Exports carry no metadata by default, which keeps your location private. Tick **Keep photo info** to carry over camera, lens, exposure, date, artist and copyright from the original, for JPG, PNG and WebP, from a JPEG, PNG or WebP photo. **Location is a separate switch, off by default**, and shown only if the photo has one. Only a fixed list of fields is ever copied, so things like serial numbers, owner names, captions and the embedded thumbnail are never included.
+- **Colour.** Pictoe edits and exports in sRGB. A JPG carries an sRGB profile and a PNG the sRGB tag, so no program has to guess. If a photo came in with a wider profile (Display P3, Adobe RGB and so on), the Export panel says so: the browser converts it to sRGB when the photo opens, which brings its most saturated colours into range.
 
 ---
 
@@ -132,13 +139,14 @@ src/
 Being upfront about what isn't finished:
 
 - **Some tools are pointer-only.** Local-area (mask) painting and the clone tool need a mouse, pen or finger; they have no keyboard alternative yet. Everything else is keyboard-operable: the adjustment sliders, the tool dock, crop (focus the selection, arrow keys move it, Alt/Option + arrows resize it, Shift for bigger steps), undo and redo. Automated checks (axe, WCAG 2.2 A/AA) pass on every screen and tool at desktop and phone sizes, but that catches only part of what matters: it has not been tried with a screen reader (VoiceOver, NVDA) or at 200 % zoom.
-- **The clone tool is new.** Clone-stamp strokes are stored as non-destructive data and the pixel maths, undo behaviour and crop/rotate/flip handling are unit-tested, but it has **not been tried in a browser or on a touch device yet**. AI-assisted heal needs the cloud engine (M11).
-- **Limited automated tests.** Vitest covers undo/redo history, local areas, the intent parser, the mask cache, mask coordinates, where the renderer draws mask brushes, and the clone tool's pixel maths and coordinate handling. Playwright end-to-end tests (`e2e/`) drive the real app in Chromium: the clone tool (paint, undo/redo from the keyboard, reload, rotate and flip) that no tool panel covers the photo on phone, tablet and desktop sizes, and the large-photo guardrails (oversized photos refused, export stepping down when the browser can't make a big canvas). Safari and Firefox, real touch devices, and the other tools' flows are not covered yet.
+- **Heal and Clone are tested in browsers, not yet on real hardware.** Their strokes are stored as non-destructive data, the pixel maths, undo and crop/rotate/flip handling are unit-tested, and the end-to-end tests run in Chromium and (for Heal) on WebKit with iPhone and Pixel profiles. Not yet tried on a real phone or on real photos. AI-assisted heal needs the cloud engine (M11).
+- **Automated tests cover a lot, but not every browser.** About a thousand Vitest unit tests cover the editing engine, history, presets, the export, photo-info and colour-profile code (with real JPEG, PNG, WebP and ICC files as fixtures) and more. Playwright end-to-end tests (`e2e/`) drive the real app in Chromium across the main flows, including export, presets, copy and paste, photo info and colour, plus accessibility scans. Safari and Firefox, real touch devices and screen readers are mostly not covered yet.
 - **Safari and iOS use a slower fallback.** Those browsers ship the canvas `filter` API switched off, so Pictoe detects that and applies exposure, contrast, saturation, blur and sharpening with pixel maths instead. It is unit-tested against the CSS filter formulas but **has not been tried on a real Safari or iPhone yet**. Blur is an approximation, and large photos will be slower there.
-- **Heavy pixel work runs on the main thread** (sharpening, per-colour saturation, local-area compositing). Very large photos may feel slow.
+- **Export renders on the main thread.** The preview renders in a Web Worker (with automatic fallback to the main thread), but exporting a very large photo can still make the page unresponsive for a moment.
 - **Touch gestures are new.** Pinch-to-zoom and two-finger pan work in every tool. The gesture maths is unit-tested, but it has **not been tried on a real touch device yet**. Painting local areas is pointer-only, with no keyboard alternative.
 - **One image at a time.** Session restore holds a single photo.
-- **Tonal controls are an approximation.** Highlights, shadows, whites and blacks use blend layers rather than true luminosity masks.
+- **Two undo systems.** Local areas have their own undo, and the Undo button follows the open tool, so the History panel doesn't list area edits. One shared timeline is planned.
+- **Colour is sRGB only.** Photos in a wider profile are converted to sRGB (the Export panel says so), and there is no wide-gamut editing or export. Photo info carries EXIF only: XMP and IPTC aren't carried.
 
 ---
 
@@ -150,9 +158,9 @@ The full plan, with effort and dependencies, is in [ROADMAP.md](./ROADMAP.md). T
 |---|---|
 | **Stabilise** | Mostly done: docs refreshed, first tests added, masks cached, masks now follow crop/rotation/flip. Remaining: confirming the recent mask, Safari and touch work on real devices |
 | **M7 · Quality & reach** | Test suite and CI, cross-browser verification, pinch-zoom and touch gestures, move pixel work off the main thread, accessibility pass |
-| **M8 · Local editing depth** | Gradient and radial masks, mask management (rename, duplicate, reorder, invert), more per-area controls, full HSL, curves, colour grading, accurate tonal controls |
+| **M8 · Local editing depth** | Done: gradient and radial masks, mask management (rename, duplicate, reorder, invert), more per-area controls, full HSL, curves, colour grading, accurate tonal controls |
 | **M9 · Heal** | Clone-stamp and local spot-heal (automatic source, blended into the surroundings) built and unit-tested, stored as non-destructive strokes. Tested on Chromium, WebKit and iPhone and Pixel profiles; still to do on a real device: a phone, and Heal on real photos. Content-aware fill comes with the cloud engine (M11) |
-| **M10 · Workflow & export** | Resolution scaling, filename and metadata options, copy edits between photos, batch apply and export, preset import/export, multi-image library |
+| **M10 · Workflow & export** | Done: resolution scaling, file name template, photo info (EXIF) and colour profile handling, copy and paste edits, preset import/export with curves. To do: preset thumbnails, one undo timeline including local areas, batch apply and export, a multi-image library |
 | **M11 · Cloud AI** | Object removal, generative expansion, sky and background replacement, subject isolation, AI-assisted heal, LLM-backed intent. All **suggest → preview → approve** |
 | **M12 · Ship** | Hosting, PWA/offline, privacy-friendly analytics, docs site |
 
