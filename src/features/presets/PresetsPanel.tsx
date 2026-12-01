@@ -19,7 +19,18 @@ import {
 } from "@/engine/storage/presetFile";
 import { BUILTIN_PRESETS } from "./builtinPresets";
 import { presetEdit, presetFromEdit } from "./presetLook";
+import { PresetThumbnail } from "./PresetThumbnail";
+import { useThumbnailBase } from "./useThumbnailBase";
 import { copyLook, describeLook, isPlainLook, sameLook } from "@/engine/image/editClipboard";
+
+/**
+ * Preset tiles are one swipeable row on a phone or tablet, so the panel stays short and "Yours"
+ * and "Save current as preset" stay in reach; in the docked side panel (lg and up) they wrap into
+ * a grid.
+ */
+const TILE_ROW =
+  "-mx-1 flex gap-sm overflow-x-auto px-1 pb-1 lg:mx-0 lg:grid lg:grid-cols-[repeat(auto-fill,minmax(76px,1fr))] lg:overflow-visible lg:px-0 lg:pb-0";
+const TILE = "flex w-[76px] shrink-0 flex-col gap-1 lg:w-auto";
 
 export function PresetsPanel() {
   const { state, isEdited, applyEdit, copiedLook, copyEdits, pasteEdits } = useEditor();
@@ -28,6 +39,8 @@ export function PresetsPanel() {
   const [name, setName] = useState("");
   const [fileNote, setFileNote] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  // A small copy of the photo, made once, that every preset's thumbnail is drawn from.
+  const thumbBase = useThumbnailBase(state.source);
 
   useEffect(() => {
     listPresets().then(setUserPresets);
@@ -126,14 +139,17 @@ export function PresetsPanel() {
 
       <div>
         <p className="mb-xs text-[11px] uppercase tracking-[0.12em] text-text-muted">Built-in</p>
-        <div className="flex flex-wrap gap-xs">
+        <div className={TILE_ROW}>
           {BUILTIN_PRESETS.map((p) => (
             <button
               key={p.id}
               type="button"
               onClick={() => apply(p)}
-              className="rounded-full border border-border px-md py-1 text-[12px] text-text-secondary transition-colors duration-150 hover:border-accent hover:text-accent"
+              className={`group ${TILE} text-left text-[12px] text-text-secondary transition-colors duration-150 hover:text-accent`}
             >
+              <span className="block aspect-[4/3] w-full overflow-hidden rounded-md border border-border transition-colors duration-150 group-hover:border-accent">
+                <PresetThumbnail preset={p} base={thumbBase} edit={state.edit} />
+              </span>
               {p.name}
             </button>
           ))}
@@ -145,29 +161,29 @@ export function PresetsPanel() {
         {userPresets.length === 0 && (
           <p className="text-[12px] text-text-muted">No saved presets yet.</p>
         )}
-        <div className="flex flex-wrap gap-xs">
+        <div className={TILE_ROW}>
           {userPresets.map((p) => (
-            <span
-              key={p.id}
-              className="flex items-center gap-xs rounded-full border border-border py-1 pl-md pr-xs text-[12px] text-text-secondary"
-            >
+            <div key={p.id} className={`group relative ${TILE} text-[12px]`}>
               <button
                 type="button"
                 onClick={() => apply(p)}
                 title={p.curves ? "Includes tone curves" : undefined}
-                className="transition-colors duration-150 hover:text-accent"
+                className="flex flex-col gap-1 text-left text-text-secondary transition-colors duration-150 hover:text-accent"
               >
+                <span className="block aspect-[4/3] w-full overflow-hidden rounded-md border border-border transition-colors duration-150 group-hover:border-accent">
+                  <PresetThumbnail preset={p} base={thumbBase} edit={state.edit} />
+                </span>
                 {p.name}
               </button>
               <button
                 type="button"
                 onClick={() => remove(p.id)}
                 aria-label={`Delete preset ${p.name}`}
-                className="text-text-muted transition-colors duration-150 hover:text-danger"
+                className="absolute right-1 top-1 rounded-full bg-canvas/80 p-1 text-text-muted transition-colors duration-150 hover:text-danger"
               >
                 <Trash2 className="h-3 w-3" />
               </button>
-            </span>
+            </div>
           ))}
         </div>
       </div>
