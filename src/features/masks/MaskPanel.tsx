@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Brush,
   ChevronDown,
@@ -18,11 +18,12 @@ import { defaultShape } from "@/engine/image/maskShapes";
 import { frameOf } from "@/engine/image/maskSpace";
 import { LOCAL_ADJUSTMENT_DEFS } from "@/types/editor";
 import { MaskThumbnail } from "./MaskThumbnail";
+import { createKeyBurst, type KeyBurst } from "./keyBurst";
 
 const ICON_BUTTON =
   "flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-text-muted transition-colors duration-150 hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:pointer-events-none disabled:opacity-30";
 
-/** Keys that move a range input. Each press is one step of the history, like a drag is. */
+/** Keys that move a range input. A run of presses is one step of the history, like a drag is. */
 const ADJUST_KEYS = new Set([
   "ArrowLeft",
   "ArrowRight",
@@ -52,10 +53,23 @@ export function MaskPanel() {
     setMaskBrushSize,
     setMaskBrushSoftness,
   } = useEditor();
-  // A pointer press records the step before a drag; this does the same for the keyboard (a held
-  // key counts once), so Undo covers an area slider moved with the arrow keys too.
-  const recordOnAdjustKey = (e: React.KeyboardEvent) => {
-    if (!e.repeat && ADJUST_KEYS.has(e.key)) recordMaskHistory();
+  // A pointer press records the step before a drag. Arrow keys do the same, but a run of presses
+  // is one step (a held key is one run too), so ten presses are one Undo, like a drag. A run ends
+  // after a short pause, when the slider loses focus, on a pointer press, or on any other key
+  // (so an Undo in the middle of a run is never swallowed by it).
+  const recordRef = useRef(recordMaskHistory);
+  recordRef.current = recordMaskHistory;
+  const burstRef = useRef<KeyBurst | null>(null);
+  if (!burstRef.current) burstRef.current = createKeyBurst(() => recordRef.current());
+  const burst = burstRef.current;
+  useEffect(() => () => burst.close(), [burst]);
+  const onAdjustKeyDown = (e: React.KeyboardEvent) => {
+    if (ADJUST_KEYS.has(e.key)) burst.press();
+    else burst.close();
+  };
+  const onAdjustPointerDown = () => {
+    burst.close();
+    recordMaskHistory();
   };
 
   const layers = state.maskLayers;
@@ -191,8 +205,9 @@ export function MaskPanel() {
                 max={100}
                 step={1}
                 value={Math.round(activeShape.feather)}
-                onPointerDown={() => recordMaskHistory()}
-                onKeyDown={recordOnAdjustKey}
+                onPointerDown={onAdjustPointerDown}
+                onKeyDown={onAdjustKeyDown}
+                onBlur={burst.close}
                 onChange={(e) =>
                   setMaskShape(activeLayer.id, { ...activeShape, feather: Number(e.target.value) })
                 }
@@ -371,8 +386,9 @@ export function MaskPanel() {
                         max={def.max}
                         step={1}
                         value={layer.adjustments[def.key]}
-                        onPointerDown={() => recordMaskHistory()}
-                        onKeyDown={recordOnAdjustKey}
+                        onPointerDown={onAdjustPointerDown}
+                        onKeyDown={onAdjustKeyDown}
+                        onBlur={burst.close}
                         onChange={(e) =>
                           setMaskLayerAdjustment(layer.id, def.key, Number(e.target.value))
                         }
