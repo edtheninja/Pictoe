@@ -22,6 +22,18 @@ import { MaskThumbnail } from "./MaskThumbnail";
 const ICON_BUTTON =
   "flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-text-muted transition-colors duration-150 hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:pointer-events-none disabled:opacity-30";
 
+/** Keys that move a range input. Each press is one step of the history, like a drag is. */
+const ADJUST_KEYS = new Set([
+  "ArrowLeft",
+  "ArrowRight",
+  "ArrowUp",
+  "ArrowDown",
+  "Home",
+  "End",
+  "PageUp",
+  "PageDown",
+]);
+
 export function MaskPanel() {
   const {
     state,
@@ -40,6 +52,11 @@ export function MaskPanel() {
     setMaskBrushSize,
     setMaskBrushSoftness,
   } = useEditor();
+  // A pointer press records the step before a drag; this does the same for the keyboard (a held
+  // key counts once), so Undo covers an area slider moved with the arrow keys too.
+  const recordOnAdjustKey = (e: React.KeyboardEvent) => {
+    if (!e.repeat && ADJUST_KEYS.has(e.key)) recordMaskHistory();
+  };
 
   const layers = state.maskLayers;
   const activeId = state.activeMaskLayerId;
@@ -175,6 +192,7 @@ export function MaskPanel() {
                 step={1}
                 value={Math.round(activeShape.feather)}
                 onPointerDown={() => recordMaskHistory()}
+                onKeyDown={recordOnAdjustKey}
                 onChange={(e) =>
                   setMaskShape(activeLayer.id, { ...activeShape, feather: Number(e.target.value) })
                 }
@@ -354,6 +372,7 @@ export function MaskPanel() {
                         step={1}
                         value={layer.adjustments[def.key]}
                         onPointerDown={() => recordMaskHistory()}
+                        onKeyDown={recordOnAdjustKey}
                         onChange={(e) =>
                           setMaskLayerAdjustment(layer.id, def.key, Number(e.target.value))
                         }

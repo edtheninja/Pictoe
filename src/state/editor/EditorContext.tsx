@@ -24,7 +24,13 @@ import {
   type HealMode,
   type HealStroke,
 } from "@/types/editor";
-import { editorInitialState, editorReducer, type EditorState } from "./editorReducer";
+import {
+  canRedoState,
+  canUndoState,
+  editorInitialState,
+  editorReducer,
+  type EditorState,
+} from "./editorReducer";
 import { analyzeImage } from "@/engine/image/analyze";
 import { saveSession, loadSession, clearSession } from "@/engine/storage/session";
 import { normalizeSession } from "@/engine/storage/sessionSchema";
@@ -220,8 +226,9 @@ export function EditorProvider({ children }: { children: ReactNode }) {
   const api = useMemo<EditorApi>(
     () => ({
       state,
-      canUndo: state.activeTool === "mask" ? state.maskPast.length > 0 : state.past.length > 0,
-      canRedo: state.activeTool === "mask" ? state.maskFuture.length > 0 : state.future.length > 0,
+      // One history for edits and areas alike: Undo means the same whichever tool is open.
+      canUndo: canUndoState(state),
+      canRedo: canRedoState(state),
       isEdited: JSON.stringify(state.edit) !== JSON.stringify(DEFAULT_EDIT_STATE),
       setSource: (source) =>
         dispatch({ type: "setSource", source, analysis: analyzeImage(source.element) }),
@@ -258,15 +265,8 @@ export function EditorProvider({ children }: { children: ReactNode }) {
         if (!look || !source || sameLook(copyLook(edit), look)) return;
         dispatch({ type: "applyEdit", edit: pasteLook(look) });
       },
-      undo: () =>
-        dispatch({
-          type: stateRef.current.activeTool === "mask" ? "undoMask" : "undo",
-        }),
-
-      redo: () =>
-        dispatch({
-          type: stateRef.current.activeTool === "mask" ? "redoMask" : "redo",
-        }),
+      undo: () => dispatch({ type: "undo" }),
+      redo: () => dispatch({ type: "redo" }),
       jumpToHistory: (index) => dispatch({ type: "jumpTo", index }),
       setViewport: (viewport) => dispatch({ type: "setViewport", viewport }),
       setTool: (tool) => dispatch({ type: "setTool", tool }),

@@ -1,6 +1,11 @@
 /**
  * Pure state transitions for the editor: the edit state, undo/redo history, jumpTo and local
  * areas. No React and no DOM, so it can be tested directly. EditorContext wires it into React.
+ *
+ * There is ONE history. An entry is a snapshot of the main edit and the local areas together, so
+ * Undo, Redo and the History panel mean the same thing whichever tool is open. Entries share what
+ * did not change (an edit that doesn't touch the areas keeps the same layers array), so they are
+ * cheap; that is why the areas can live in the same history (see scripts/measure-history.ts).
  */
 import {
   DEFAULT_ADJUSTMENTS,
@@ -28,8 +33,10 @@ import { sanitizeShape } from "@/engine/image/maskShapes";
 type State = {
   source: SourceImage | null;
   edit: EditState;
-  past: EditState[];
-  future: EditState[];
+  /** Everything Undo can return to, oldest first. */
+  past: Snapshot[];
+  /** Everything Redo can return to, nearest first. */
+  future: Snapshot[];
   viewport: Viewport;
   activeTool: ToolId | null;
   processing: ProcessingState;
@@ -39,8 +46,6 @@ type State = {
   maskLayers: MaskLayer[];
   activeMaskLayerId: string | null;
   maskMode: "paint" | "erase";
-  maskPast: MaskSnapshot[];
-  maskFuture: MaskSnapshot[];
   maskBrushSize: number;
   maskBrushSoftness: number;
   healBrushSize: number;
@@ -53,7 +58,9 @@ type State = {
   healOffset: { dx: number; dy: number } | null;
 };
 
-type MaskSnapshot = {
+/** One moment of the work: the main edit and the local areas, saved together. */
+type Snapshot = {
+  edit: EditState;
   maskLayers: MaskLayer[];
   activeMaskLayerId: string | null;
 };
@@ -72,8 +79,6 @@ const initialState: State = {
   maskLayers: [],
   activeMaskLayerId: null,
   maskMode: "paint",
-  maskPast: [],
-  maskFuture: [],
   maskBrushSize: 60,
   maskBrushSoftness: 30,
   healBrushSize: 40,
@@ -119,8 +124,6 @@ type Action =
   | { type: "paintMaskStroke"; id: string; stroke: MaskStroke }
   | { type: "setMaskLayerAdjustment"; id: string; key: keyof LocalAdjustments; value: number }
   | { type: "recordMaskHistory" }
-  | { type: "undoMask" }
-  | { type: "redoMask" }
   | { type: "setMaskBrushSize"; value: number }
   | { type: "setMaskBrushSoftness"; value: number }
   | { type: "addHealStroke"; stroke: HealStroke }
@@ -131,24 +134,50 @@ type Action =
   | { type: "setHealSource"; source: { x: number; y: number } | null }
   | { type: "setHealOffset"; offset: { dx: number; dy: number } | null };
 
-const HISTORY_LIMIT = 60;
+/** In total, across edits and areas. Entries are cheap (they share unchanged data), so this is generous. */
+const HISTORY_LIMIT = 100;
 const MAX_MASK_NAME_LENGTH = 60;
 
-function pushHistory(state: State, snapshot: EditState): Pick<State, "past" | "future"> {
-  const past = [...state.past, snapshot].slice(-HISTORY_LIMIT);
-  return { past, future: [] };
+function snapshotOf(state: State, edit: EditState = state.edit): Snapshot {
+  return { edit, maskLayers: state.maskLayers, activeMaskLayerId: state.activeMaskLayerId };
 }
 
-function pushMaskHistory(state: State): Pick<State, "maskPast" | "maskFuture"> {
-  const snapshot: MaskSnapshot = {
-    maskLayers: state.maskLayers,
-    activeMaskLayerId: state.activeMaskLayerId,
-  };
+/**
+ * Whether two moments have the same work in them: the same edit and the same areas. Compared by
+ * reference, on purpose: entries share what did not change, so this is exact and free, while
+ * comparing contents (JSON.stringify) would cost about 30 ms once a layer has 24,000 brush dabs.
+ * Which area is selected doesn't count: selecting is not work.
+ */
+function sameWork(a: Snapshot, b: Snapshot): boolean {
+  return a.edit === b.edit && a.maskLayers === b.maskLayers;
+}
 
-  return {
-    maskPast: [...state.maskPast, snapshot].slice(-HISTORY_LIMIT),
-    maskFuture: [],
-  };
+/**
+ * Records the moment before a change (the edit, or the areas, or both). Recording the same moment
+ * twice, such as a brush gesture that painted nothing followed by another, adds nothing.
+ */
+function pushHistory(state: State, edit: EditState = state.edit): Pick<State, "past" | "future"> {
+  const snapshot = snapshotOf(state, edit);
+  const last = state.past[state.past.length - 1];
+  if (last && sameWork(last, snapshot)) return { past: state.past, future: [] };
+  return { past: [...state.past, snapshot].slice(-HISTORY_LIMIT), future: [] };
+}
+
+function restore(to: Snapshot): Pick<State, "edit" | "maskLayers" | "activeMaskLayerId"> {
+  return { edit: to.edit, maskLayers: to.maskLayers, activeMaskLayerId: to.activeMaskLayerId };
+}
+
+type Present = Pick<State, "edit" | "maskLayers" | "activeMaskLayerId">;
+
+/** Whether Undo would change anything. Entries equal to the present are skipped by undo. */
+export function canUndoState(state: Present & Pick<State, "past">): boolean {
+  const current = snapshotOf(state as State);
+  return state.past.some((entry) => !sameWork(entry, current));
+}
+
+export function canRedoState(state: Present & Pick<State, "future">): boolean {
+  const current = snapshotOf(state as State);
+  return state.future.some((entry) => !sameWork(entry, current));
 }
 
 function reducer(state: State, action: Action): State {
@@ -215,32 +244,40 @@ function reducer(state: State, action: Action): State {
         ...pushHistory(state, state.edit),
       };
     case "undo": {
-      if (!state.past.length) return state;
-      const previous = state.past[state.past.length - 1]!;
+      const current = snapshotOf(state);
+      // Entries that equal the present (a gesture that changed nothing) would make Undo look broken.
+      let past = state.past;
+      while (past.length && sameWork(past[past.length - 1]!, current)) past = past.slice(0, -1);
+      if (!past.length) return past.length === state.past.length ? state : { ...state, past };
+      const previous = past[past.length - 1]!;
       return {
         ...state,
-        edit: previous,
-        past: state.past.slice(0, -1),
-        future: [state.edit, ...state.future].slice(0, HISTORY_LIMIT),
+        ...restore(previous),
+        past: past.slice(0, -1),
+        future: [current, ...state.future].slice(0, HISTORY_LIMIT),
       };
     }
     case "redo": {
-      if (!state.future.length) return state;
-      const next = state.future[0]!;
+      const current = snapshotOf(state);
+      let future = state.future;
+      while (future.length && sameWork(future[0]!, current)) future = future.slice(1);
+      if (!future.length)
+        return future.length === state.future.length ? state : { ...state, future };
+      const next = future[0]!;
       return {
         ...state,
-        edit: next,
-        past: [...state.past, state.edit].slice(-HISTORY_LIMIT),
-        future: state.future.slice(1),
+        ...restore(next),
+        past: [...state.past, current].slice(-HISTORY_LIMIT),
+        future: future.slice(1),
       };
     }
     case "jumpTo": {
-      const timeline = [...state.past, state.edit, ...state.future];
+      const timeline = [...state.past, snapshotOf(state), ...state.future];
       const clamped = Math.max(0, Math.min(action.index, timeline.length - 1));
       if (clamped === state.past.length) return state;
       return {
         ...state,
-        edit: timeline[clamped]!,
+        ...restore(timeline[clamped]!),
         past: timeline.slice(0, clamped),
         future: timeline.slice(clamped + 1),
       };
@@ -256,7 +293,7 @@ function reducer(state: State, action: Action): State {
     case "setShowOriginal":
       return { ...state, showOriginal: action.value };
     case "recordMaskHistory":
-      return { ...state, ...pushMaskHistory(state) };
+      return { ...state, ...pushHistory(state) };
 
     case "setMaskBrushSize":
       return { ...state, maskBrushSize: action.value };
@@ -293,45 +330,6 @@ function reducer(state: State, action: Action): State {
     case "setHealOffset":
       return { ...state, healOffset: action.offset };
 
-    case "undoMask": {
-      if (!state.maskPast.length) return state;
-
-      const previous = state.maskPast[state.maskPast.length - 1]!;
-
-      return {
-        ...state,
-        maskLayers: previous.maskLayers,
-        activeMaskLayerId: previous.activeMaskLayerId,
-        maskPast: state.maskPast.slice(0, -1),
-        maskFuture: [
-          {
-            maskLayers: state.maskLayers,
-            activeMaskLayerId: state.activeMaskLayerId,
-          },
-          ...state.maskFuture,
-        ].slice(0, HISTORY_LIMIT),
-      };
-    }
-
-    case "redoMask": {
-      if (!state.maskFuture.length) return state;
-
-      const next = state.maskFuture[0]!;
-
-      return {
-        ...state,
-        maskLayers: next.maskLayers,
-        activeMaskLayerId: next.activeMaskLayerId,
-        maskPast: [
-          ...state.maskPast,
-          {
-            maskLayers: state.maskLayers,
-            activeMaskLayerId: state.activeMaskLayerId,
-          },
-        ].slice(-HISTORY_LIMIT),
-        maskFuture: state.maskFuture.slice(1),
-      };
-    }
     case "addMaskLayer": {
       const id = crypto.randomUUID();
       // An unusable shape (not a number, two coincident points) is refused rather than turned
@@ -343,7 +341,7 @@ function reducer(state: State, action: Action): State {
 
       return {
         ...state,
-        ...pushMaskHistory(state),
+        ...pushHistory(state),
         maskLayers: [
           ...state.maskLayers,
           {
@@ -375,7 +373,7 @@ function reducer(state: State, action: Action): State {
 
       return {
         ...state,
-        ...pushMaskHistory(state),
+        ...pushHistory(state),
         maskLayers: [
           ...state.maskLayers.slice(0, index + 1),
           copy,
@@ -391,7 +389,7 @@ function reducer(state: State, action: Action): State {
       if (!layer || name === "" || name === layer.name) return state;
       return {
         ...state,
-        ...pushMaskHistory(state),
+        ...pushHistory(state),
         maskLayers: state.maskLayers.map((l) => (l.id === action.id ? { ...l, name } : l)),
       };
     }
@@ -403,7 +401,7 @@ function reducer(state: State, action: Action): State {
       if (!layer || (layer.invert === true) === action.inverted) return state;
       return {
         ...state,
-        ...pushMaskHistory(state),
+        ...pushHistory(state),
         maskLayers: state.maskLayers.map((l) => {
           if (l.id !== action.id) return l;
           const { invert: _drop, ...rest } = l;
@@ -417,7 +415,7 @@ function reducer(state: State, action: Action): State {
       if (!layer || (layer.visible !== false) === action.visible) return state;
       return {
         ...state,
-        ...pushMaskHistory(state),
+        ...pushHistory(state),
         maskLayers: state.maskLayers.map((l) => {
           if (l.id !== action.id) return l;
           const { visible: _drop, ...rest } = l;
@@ -435,7 +433,7 @@ function reducer(state: State, action: Action): State {
       const layers = [...state.maskLayers];
       const [moved] = layers.splice(from, 1);
       layers.splice(to, 0, moved!);
-      return { ...state, ...pushMaskHistory(state), maskLayers: layers };
+      return { ...state, ...pushHistory(state), maskLayers: layers };
     }
 
     // Live, like painting a stroke: no history entry per pointer move. The overlay brackets a
@@ -457,7 +455,7 @@ function reducer(state: State, action: Action): State {
 
       return {
         ...state,
-        ...pushMaskHistory(state),
+        ...pushHistory(state),
         maskLayers: state.maskLayers.filter((layer) => layer.id !== action.id),
         activeMaskLayerId: state.activeMaskLayerId === action.id ? null : state.activeMaskLayerId,
       };
@@ -489,4 +487,4 @@ function reducer(state: State, action: Action): State {
 }
 
 export { reducer as editorReducer, initialState as editorInitialState };
-export type { State as EditorState, Action as EditorAction };
+export type { State as EditorState, Action as EditorAction, Snapshot as HistorySnapshot };
