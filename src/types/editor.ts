@@ -518,7 +518,16 @@ export type MaskLayer = {
   shape?: MaskShape;
   invert?: boolean;
   visible?: boolean;
+  /** Only stored for a layer whose mask came from a cloud job. Absent means the user made it. */
+  origin?: MaskOrigin;
 };
+
+/**
+ * Where a mask came from. Cloud results stay non-destructive by arriving as a mask layer (never
+ * as replaced pixels), so undo, reset and the original keep working. `jobId` is the id the
+ * service returned from `POST /jobs`. The mask data itself is not modelled yet (see ROADMAP B2).
+ */
+export type MaskOrigin = { kind: "cloud"; jobId: string };
 
 export type ImageAnalysis = {
   avgLuminance: number; // 0–255

@@ -13,6 +13,7 @@ import {
   type HealStroke,
   type LocalAdjustments,
   type MaskLayer,
+  type MaskOrigin,
   type MaskStroke,
 } from "@/types/editor";
 import { sanitizeShape } from "@/engine/image/maskShapes";
@@ -146,6 +147,16 @@ function normalizeLocalAdjustments(raw: unknown): LocalAdjustments {
   return out;
 }
 
+const MAX_JOB_ID_LENGTH = 64;
+
+/** A cloud origin is kept only when it is well formed; anything else reads as a local layer. */
+function sanitizeOrigin(raw: unknown): MaskOrigin | null {
+  if (!isRecord(raw) || raw["kind"] !== "cloud") return null;
+  const jobId = raw["jobId"];
+  if (typeof jobId !== "string" || jobId === "" || jobId.length > MAX_JOB_ID_LENGTH) return null;
+  return { kind: "cloud", jobId };
+}
+
 export function normalizeMaskLayers(raw: unknown, makeId: () => string): MaskLayer[] {
   if (!Array.isArray(raw)) return [];
   const seen = new Set<string>();
@@ -172,6 +183,8 @@ export function normalizeMaskLayers(raw: unknown, makeId: () => string): MaskLay
     // Only the non-default values are stored (see MaskLayer), so older saves read the same.
     if (item["invert"] === true) layer.invert = true;
     if (item["visible"] === false) layer.visible = false;
+    const origin = sanitizeOrigin(item["origin"]);
+    if (origin) layer.origin = origin;
     out.push(layer);
   }
   return out;

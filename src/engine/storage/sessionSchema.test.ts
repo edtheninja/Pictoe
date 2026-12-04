@@ -550,6 +550,37 @@ describe("mask model v2 in saved sessions", () => {
     }
   });
 
+  it("round-trips a cloud origin and leaves local layers without the key", () => {
+    const cloud = {
+      id: "a",
+      name: "Subject",
+      strokes: [],
+      adjustments,
+      origin: { kind: "cloud", jobId: "0b7e6f0e-6c1e-4a52-9d58-1f6a2a3e9a11" },
+    };
+    const local = { id: "b", name: "B", strokes: [], adjustments };
+    const out = layers([cloud, local]);
+    expect(out[0]).toEqual(cloud);
+    expect("origin" in out[1]!).toBe(false);
+    expect(layers(out)).toEqual(out);
+  });
+
+  it("drops a malformed origin but keeps the layer", () => {
+    const bad: unknown[] = [
+      "cloud",
+      { kind: "local", jobId: "x" },
+      { kind: "cloud" },
+      { kind: "cloud", jobId: "" },
+      { kind: "cloud", jobId: 7 },
+      { kind: "cloud", jobId: "x".repeat(65) },
+    ];
+    for (const origin of bad) {
+      const out = layers([{ id: "a", name: "A", strokes: [], adjustments, origin }]);
+      expect(out).toHaveLength(1);
+      expect("origin" in out[0]!).toBe(false);
+    }
+  });
+
   it("clamps a damaged shape and drops one that cannot be repaired, keeping the layer", () => {
     const out = layers([
       { id: "a", name: "A", strokes: [], adjustments, shape: { ...radial, rx: 50, feather: 900 } },

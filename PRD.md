@@ -223,7 +223,7 @@ Engine  (pure; no React)
 
 **Rendering pipeline order:** transform (crop/rotate/flip) + CSS-filter adjustments → tone layers → colour-band saturation → sharpen → local areas (each stacked on everything above).
 
-**Planned cloud tier.** An optional **Rust (axum) service** behind a job-based API (`POST /jobs`, `GET /jobs/:id`, cancel), with provider keys held server-side. It is **opt-in per operation**; local editing, undo and export never depend on it. Cloud results are stored as referenced assets in the edit model, never over the source image. See ROADMAP: Backend track B0–B6.
+**Planned cloud tier.** An optional **Rust (axum) service** behind a job-based API (`POST /jobs`, `GET /jobs/:id`, cancel), with provider keys held server-side. It is **opt-in per operation**; local editing, undo and export never depend on it. Cloud results arrive as mask layers marked with a cloud origin, never over the source image (decided 4 Dec 2026). See ROADMAP: Backend track B0–B6.
 
 **Constraints**
 - The original image is immutable; the same pipeline renders preview and export so *what you see is what you get*.
