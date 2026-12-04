@@ -35,6 +35,14 @@ export default defineConfig({
         { name: "webkit", use: { ...devices["Desktop Safari"] }, testMatch: deviceTests },
         { name: "iphone", use: { ...devices["iPhone 14"] }, testMatch: deviceTests },
         { name: "pixel", use: { ...devices["Pixel 7"] }, testMatch: deviceTests },
+        {
+          name: "firefox",
+          use: {
+            ...devices["Desktop Firefox"],
+            launchOptions: { timeout: 30_000 },
+          },
+          testMatch: deviceTests,
+        },
       ]
     : [{ name: "chromium", testIgnore: deviceTests }],
   webServer: {
