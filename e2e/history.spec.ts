@@ -114,7 +114,19 @@ test.describe("one history for edits and areas", () => {
     await expect(again.locator('[aria-current="step"]')).toContainText("Added Radial 1");
   });
 
-  test("an area slider moved with the keyboard is undoable, one press at a time", async ({
+  test("a run of arrow presses on an area slider is one undo step", async ({ page }) => {
+    await openTestPhoto(page);
+    await addRadialArea(page);
+    const slider = page.getByRole("slider", { name: "Exposure" });
+    await slider.focus();
+    for (let i = 0; i < 10; i++) await page.keyboard.press("ArrowRight");
+    await expect(slider).toHaveValue("10");
+
+    await undo(page).click(); // one undo takes back the whole run, like a drag
+    await expect(slider).toHaveValue("0");
+  });
+
+  test("a pause between arrow presses on an area slider starts a new undo step", async ({
     page,
   }) => {
     await openTestPhoto(page);
@@ -122,6 +134,7 @@ test.describe("one history for edits and areas", () => {
     const slider = page.getByRole("slider", { name: "Exposure" });
     await slider.focus();
     await page.keyboard.press("ArrowRight");
+    await page.waitForTimeout(700); // longer than the 500 ms that ends a run
     await page.keyboard.press("ArrowRight");
     await expect(slider).toHaveValue("2");
 
