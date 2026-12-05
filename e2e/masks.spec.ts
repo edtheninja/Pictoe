@@ -125,6 +125,22 @@ test.describe("gradient and radial masks", () => {
     await expect.poll(async () => (await end.boundingBox())!.x - before.x).toBeGreaterThan(5);
   });
 
+  test("a run of arrow presses on a handle is one undo step", async ({ page }) => {
+    await openLocal(page);
+    await page.getByRole("button", { name: "Linear", exact: true }).click();
+
+    const end = handle(page, "end");
+    const before = (await end.boundingBox())!;
+    await end.focus();
+    for (let i = 0; i < 3; i++) await page.keyboard.press("Shift+ArrowRight");
+    await expect.poll(async () => (await end.boundingBox())!.x - before.x).toBeGreaterThan(15);
+
+    await page.keyboard.press("ControlOrMeta+z"); // one undo takes back the whole run
+    await expect
+      .poll(async () => Math.abs((await end.boundingBox())!.x - before.x))
+      .toBeLessThan(2);
+  });
+
   test("the list can rename, duplicate, invert and reorder areas from the keyboard", async ({
     page,
   }) => {
