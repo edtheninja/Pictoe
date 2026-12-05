@@ -5,6 +5,21 @@ import { makePng, openTestPhoto, pixelAt, IMAGE } from "./helpers";
 const BACKGROUND = { x: 0.5, y: 0.9 } as const;
 const greenOfBackground = async (page: Page) => (await pixelAt(page, BACKGROUND))[1]!;
 
+/**
+ * The background's green once the picture has stopped changing. A preview can render more than
+ * once after an edit, so a single read right after a poll passes can land on an in-between frame.
+ */
+async function settledGreen(page: Page) {
+  let last = await greenOfBackground(page);
+  for (let i = 0; i < 20; i++) {
+    await page.waitForTimeout(150);
+    const next = await greenOfBackground(page);
+    if (Math.abs(next - last) <= 1) return next;
+    last = next;
+  }
+  return last;
+}
+
 const tool = (page: Page, name: string) => page.getByRole("button", { name, exact: true }).click();
 const copyButton = (page: Page) => page.getByRole("button", { name: "Copy edits", exact: true });
 const pasteButton = (page: Page) => page.getByRole("button", { name: "Paste edits", exact: true });
@@ -18,7 +33,7 @@ async function darkenWithCurve(page: Page) {
   await point.focus();
   for (let i = 0; i < 12; i++) await page.keyboard.press("ArrowDown");
   await expect.poll(() => greenOfBackground(page)).toBeLessThan(before - 8);
-  return { before, after: await greenOfBackground(page) };
+  return { before, after: await settledGreen(page) };
 }
 
 /** Opens another photo without reloading the page, so only in-memory state can carry over. */
@@ -48,7 +63,7 @@ test.describe("copy and paste edits", () => {
     await tool(page, "Presets");
     await pasteButton(page).click();
     await expect.poll(() => greenOfBackground(page)).toBeLessThan(before - 8);
-    expect(Math.abs((await greenOfBackground(page)) - after)).toBeLessThan(4);
+    expect(Math.abs((await settledGreen(page)) - after)).toBeLessThan(4);
   });
 
   test("a paste is one undo step", async ({ page }) => {
