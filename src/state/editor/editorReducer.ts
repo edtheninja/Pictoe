@@ -27,7 +27,10 @@ import {
   type SourceImage,
   type ToolId,
   type Viewport,
+  type MaskOrigin,
+  type RasterMask,
 } from "@/types/editor";
+import { sanitizeRaster } from "@/engine/image/maskRaster";
 import { sanitizeShape } from "@/engine/image/maskShapes";
 
 type State = {
@@ -111,7 +114,7 @@ type Action =
   | { type: "setProcessing"; processing: ProcessingState }
   | { type: "setError"; error: string | null }
   | { type: "setShowOriginal"; value: boolean }
-  | { type: "addMaskLayer"; shape?: MaskShape }
+  | { type: "addMaskLayer"; shape?: MaskShape; raster?: RasterMask; origin?: MaskOrigin }
   | { type: "duplicateMaskLayer"; id: string }
   | { type: "renameMaskLayer"; id: string; name: string }
   | { type: "setMaskLayerInverted"; id: string; inverted: boolean }
@@ -333,10 +336,20 @@ function reducer(state: State, action: Action): State {
     case "addMaskLayer": {
       const id = crypto.randomUUID();
       // An unusable shape (not a number, two coincident points) is refused rather than turned
-      // into a brush layer the caller did not ask for.
+      // into a brush layer the caller did not ask for. So is a damaged bitmap mask, and a
+      // request for both kinds at once (a layer is one kind of mask).
       const shape = action.shape ? sanitizeShape(action.shape) : undefined;
       if (action.shape && !shape) return state;
-      const label = !shape ? "Area" : shape.kind === "linear" ? "Gradient" : "Radial";
+      const raster = action.raster ? sanitizeRaster(action.raster) : undefined;
+      if (action.raster && !raster) return state;
+      if (shape && raster) return state;
+      const label = raster
+        ? "Cutout"
+        : !shape
+          ? "Area"
+          : shape.kind === "linear"
+            ? "Gradient"
+            : "Radial";
       const name = `${label} ${state.maskLayers.length + 1}`;
 
       return {
@@ -350,6 +363,8 @@ function reducer(state: State, action: Action): State {
             strokes: [],
             adjustments: { ...DEFAULT_LOCAL_ADJUSTMENTS },
             ...(shape ? { shape } : {}),
+            ...(raster ? { raster } : {}),
+            ...(action.origin ? { origin: { ...action.origin } } : {}),
           },
         ],
         activeMaskLayerId: id,
@@ -467,9 +482,11 @@ function reducer(state: State, action: Action): State {
     case "paintMaskStroke":
       return {
         ...state,
-        // Gradient layers have no strokes; painting on one does nothing.
+        // Gradient and bitmap layers have no strokes; painting on one does nothing.
         maskLayers: state.maskLayers.map((l) =>
-          l.id === action.id && !l.shape ? { ...l, strokes: [...l.strokes, action.stroke] } : l,
+          l.id === action.id && !l.shape && !l.raster
+            ? { ...l, strokes: [...l.strokes, action.stroke] }
+            : l,
         ),
       };
     case "setMaskLayerAdjustment":

@@ -77,6 +77,8 @@ export function MaskPanel() {
   const maskMode = state.maskMode;
   const activeLayer = layers.find((l) => l.id === activeId);
   const activeShape = activeLayer?.shape;
+  // A bitmap layer (a cut-out) is neither painted nor reshaped: only its sliders apply.
+  const activeBitmap = activeLayer?.raster !== undefined;
   const frame = state.source ? frameOf(state.source.width, state.source.height, state.edit) : null;
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [showAdvanced, setShowAdvanced] = useState(false);
@@ -107,7 +109,7 @@ export function MaskPanel() {
         </div>
       </div>
 
-      {!activeShape && (
+      {!activeShape && !activeBitmap && (
         <div className="flex flex-col gap-sm rounded-md border border-border p-sm">
           <label className="flex items-center gap-sm text-[12px]">
             <span className="w-20 shrink-0 text-text-secondary">Brush size</span>
@@ -147,7 +149,7 @@ export function MaskPanel() {
         </div>
       )}
 
-      {activeId && !activeShape && (
+      {activeId && !activeShape && !activeBitmap && (
         <div className="flex rounded-md border border-border bg-surface-elevated/40 p-1">
           <button
             type="button"
@@ -179,11 +181,17 @@ export function MaskPanel() {
         </div>
       )}
 
-      {activeId && !activeShape && (
+      {activeId && !activeShape && !activeBitmap && (
         <p className="text-[11px] leading-relaxed text-text-muted">
           {maskMode === "paint"
             ? "Paint to add this area's effect."
             : "Erase painted regions to remove this area's effect."}
+        </p>
+      )}
+
+      {activeBitmap && (
+        <p className="text-[11px] leading-relaxed text-text-muted">
+          This area is a cut-out. Adjust it with the sliders below; it can't be painted on.
         </p>
       )}
 
@@ -233,7 +241,7 @@ export function MaskPanel() {
           const active = layer.id === activeId;
           const hidden = layer.visible === false;
           const renaming = renamingId === layer.id;
-          const empty = !layer.shape && layer.strokes.length === 0;
+          const empty = !layer.shape && !layer.raster && layer.strokes.length === 0;
 
           return (
             <li

@@ -26,6 +26,8 @@ export function MaskOverlay() {
 
   // A gradient layer is edited with handles, not painted on.
   if (activeLayer?.shape) return <MaskShapeOverlay layer={activeLayer} shape={activeLayer.shape} />;
+  // A bitmap layer (a cut-out) has nothing to paint or drag; only its sliders apply.
+  if (activeLayer?.raster) return null;
 
   const paintAt = (clientX: number, clientY: number) => {
     if (!activeId) return;

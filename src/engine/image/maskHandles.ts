@@ -6,6 +6,7 @@ import {
   sourceToOutput,
   type MaskFrame,
 } from "./maskSpace";
+import { rasterCoverage } from "./maskRaster";
 import { linearToPixels, radialToPixels, sanitizeShape, shapeCoverage } from "./maskShapes";
 
 /**
@@ -197,6 +198,13 @@ export function maskThumbnail(layer: MaskLayer, frame: MaskFrame, w: number, h: 
           outH,
         );
         out[j * w + i] = Math.round(c * 255);
+      }
+    }
+  } else if (layer.raster) {
+    for (let j = 0; j < h; j++) {
+      for (let i = 0; i < w; i++) {
+        const p = outputToSource({ x: (i + 0.5) / w, y: (j + 0.5) / h }, frame);
+        out[j * w + i] = Math.round(rasterCoverage(layer.raster, p) * 255);
       }
     }
   } else {

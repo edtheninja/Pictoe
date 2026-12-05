@@ -503,9 +503,28 @@ export type RadialMaskShape = {
 
 export type MaskShape = LinearMaskShape | RadialMaskShape;
 
+/** Longest side, in pixels, of a bitmap mask. Keeps one at or under 1 MiB (one byte a pixel). */
+export const MAX_RASTER_MASK_SIDE = 1024;
+
+/**
+ * A bitmap mask: one byte of coverage (0 = none, 255 = full) per pixel, row by row, laid over
+ * the WHOLE source image (so it stays attached to the picture through crop, rotation and flip,
+ * like strokes and gradients). It is far smaller than the photo and is stretched to fit, so a
+ * cut-out has soft, slightly feathered edges. `key` names this content: whoever makes a mask
+ * gives it a new key, and a changed key is what tells the renderer to rebuild its copy, so the
+ * pixels are never compared or hashed. The data is never edited in place.
+ */
+export type RasterMask = {
+  key: string;
+  width: number;
+  height: number;
+  data: Uint8Array;
+};
+
 /**
  * A local-adjustment area. With no `shape` it is a brush mask built from `strokes`; with a
- * `shape` it is a gradient mask and `strokes` stays empty. `invert` and `visible` are only
+ * `shape` it is a gradient mask and `strokes` stays empty; with a `raster` it is a bitmap
+ * mask (what a cloud job returns), `strokes` stays empty and it cannot be painted on. `invert` and `visible` are only
  * stored when they differ from the default (not inverted, visible), so older saves and
  * layers read exactly as before. A hidden layer has no effect on the preview or the export.
  * Layers render in array order, each on top of the ones before it.
@@ -516,6 +535,7 @@ export type MaskLayer = {
   strokes: MaskStroke[];
   adjustments: LocalAdjustments;
   shape?: MaskShape;
+  raster?: RasterMask;
   invert?: boolean;
   visible?: boolean;
   /** Only stored for a layer whose mask came from a cloud job. Absent means the user made it. */
@@ -525,7 +545,7 @@ export type MaskLayer = {
 /**
  * Where a mask came from. Cloud results stay non-destructive by arriving as a mask layer (never
  * as replaced pixels), so undo, reset and the original keep working. `jobId` is the id the
- * service returned from `POST /jobs`. The mask data itself is not modelled yet (see ROADMAP B2).
+ * service returned from `POST /jobs`. The mask itself is the layer's `raster`.
  */
 export type MaskOrigin = { kind: "cloud"; jobId: string };
 

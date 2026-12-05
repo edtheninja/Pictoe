@@ -16,6 +16,7 @@ import {
   type MaskOrigin,
   type MaskStroke,
 } from "@/types/editor";
+import { sanitizeRaster } from "@/engine/image/maskRaster";
 import { sanitizeShape } from "@/engine/image/maskShapes";
 import { normalizeCurves } from "@/engine/image/curves";
 
@@ -169,17 +170,21 @@ export function normalizeMaskLayers(raw: unknown, makeId: () => string): MaskLay
     // A saved shape that can't be repaired is dropped and the layer reads as an (empty) brush
     // layer, which renders nothing, rather than discarding the layer's adjustments with it.
     const shape = item["shape"] === undefined ? null : sanitizeShape(item["shape"]);
+    // A bitmap mask the same way: a damaged one is dropped and the layer reads as an empty
+    // brush layer. A layer with a shape never has one (a layer is one kind of mask).
+    const raster = shape || item["raster"] === undefined ? null : sanitizeRaster(item["raster"]);
     const layer: MaskLayer = {
       id,
       name:
         typeof item["name"] === "string" && item["name"] !== ""
           ? item["name"]
           : `Area ${out.length + 1}`,
-      // A gradient layer has no strokes.
-      strokes: shape ? [] : normalizeMaskStrokes(item["strokes"]),
+      // A gradient or bitmap layer has no strokes.
+      strokes: shape || raster ? [] : normalizeMaskStrokes(item["strokes"]),
       adjustments: normalizeLocalAdjustments(item["adjustments"]),
     };
     if (shape) layer.shape = shape;
+    if (raster) layer.raster = raster;
     // Only the non-default values are stored (see MaskLayer), so older saves read the same.
     if (item["invert"] === true) layer.invert = true;
     if (item["visible"] === false) layer.visible = false;

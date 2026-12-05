@@ -126,7 +126,7 @@ export function isShapeLayer(layer: Pick<MaskLayer, "shape">): boolean {
 export function layerHasEffect(layer: MaskLayer): boolean {
   if (layer.visible === false) return false;
   if (LOCAL_ADJUSTMENT_DEFS.every((d) => layer.adjustments[d.key] === 0)) return false;
-  if (layer.shape) return true;
+  if (layer.shape || layer.raster) return true;
   return layer.strokes.length > 0 || layer.invert === true;
 }
 

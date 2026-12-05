@@ -1,5 +1,5 @@
 import type { EditState, MaskLayer, Adjustments, CurvesState } from "@/types/editor";
-import type { MaskShape, MaskStroke } from "@/types/editor";
+import type { MaskShape, MaskStroke, RasterMask } from "@/types/editor";
 import {
   applyFilterFallback,
   filterString,
@@ -21,6 +21,7 @@ import { MaskCache } from "./maskCache";
 import { scaledSize } from "./outputScale";
 import { buildLocalFilterParams, localStageAdjustments } from "./localAdjustments";
 import { layerHasEffect, linearToPixels, radialToPixels } from "./maskShapes";
+import { rasterToRgba, rasterTransform } from "./maskRaster";
 import { timed } from "./profile";
 import {
   frameOf,
@@ -238,6 +239,53 @@ const previewMaskCache = new MaskCache<AnyCanvas, MaskFrame>(
   maskFrameKey,
 );
 
+/** The small canvas holding a bitmap mask's pixels, kept per layer for previews while the mask's
+ *  key and size are unchanged. Exports skip the cache, like brush masks. */
+const previewRasterCache = new Map<
+  string,
+  { key: string; width: number; height: number; canvas: AnyCanvas }
+>();
+
+function rasterPixelsCanvas(layerId: string, raster: RasterMask, cached: boolean): AnyCanvas {
+  const hit = cached ? previewRasterCache.get(layerId) : undefined;
+  if (hit && hit.key === raster.key && hit.width === raster.width && hit.height === raster.height) {
+    return hit.canvas;
+  }
+  const canvas = createCanvas(raster.width, raster.height);
+  get2dContext(canvas)!.putImageData(
+    new ImageData(rasterToRgba(raster), raster.width, raster.height),
+    0,
+    0,
+  );
+  if (cached) {
+    previewRasterCache.set(layerId, {
+      key: raster.key,
+      width: raster.width,
+      height: raster.height,
+      canvas,
+    });
+  }
+  return canvas;
+}
+
+/** Stretches a bitmap mask over the whole source image, as seen through the current crop,
+ *  rotation and flip, onto an output-sized mask canvas. */
+function drawMaskRaster(
+  canvas: AnyCanvas,
+  w: number,
+  h: number,
+  layer: MaskLayer & { raster: RasterMask },
+  frame: MaskFrame,
+  cached: boolean,
+) {
+  const mctx = get2dContext(canvas)!;
+  const [a, b, c, d, e, f] = rasterTransform(layer.raster, frame, w, h);
+  mctx.imageSmoothingEnabled = true;
+  mctx.imageSmoothingQuality = "high";
+  mctx.setTransform(a, b, c, d, e, f);
+  mctx.drawImage(rasterPixelsCanvas(layer.id, layer.raster, cached) as CanvasImageSource, 0, 0);
+}
+
 function rasterizeMask(
   w: number,
   h: number,
@@ -304,6 +352,9 @@ function applyMaskLayer(
   if (layer.shape) {
     mask = createMaskCanvas(w, h);
     drawMaskShape(mask, w, h, layer.shape, frame);
+  } else if (layer.raster) {
+    mask = createMaskCanvas(w, h);
+    drawMaskRaster(mask, w, h, { ...layer, raster: layer.raster }, frame, cached);
   } else {
     mask = cached
       ? previewMaskCache.get(layer.id, layer.strokes, w, h, frame)
@@ -402,7 +453,13 @@ function renderPipeline(
     const frame = frameOf(srcW, srcH, edit);
     // Prune only when masks are actually supplied, so holding "compare with
     // original" (which passes none) doesn't throw the cache away.
-    if (cached) previewMaskCache.prune(maskLayers.map((l) => l.id));
+    if (cached) {
+      const live = maskLayers.map((l) => l.id);
+      previewMaskCache.prune(live);
+      for (const id of previewRasterCache.keys()) {
+        if (!live.includes(id)) previewRasterCache.delete(id);
+      }
+    }
     timed("local masks", () => {
       for (const layer of maskLayers) {
         applyMaskLayer(ctx, target, w, h, layer, cached, frame);
