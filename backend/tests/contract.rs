@@ -2,6 +2,8 @@
 //! TypeScript types are generated from that file, so these tests make sure the file is current
 //! and that what the service really does matches what the file says.
 
+mod support;
+
 use std::{collections::BTreeSet, time::Duration};
 
 use axum::{
@@ -10,8 +12,9 @@ use axum::{
     Router,
 };
 use http_body_util::BodyExt;
-use pictoe_api::{app, error::ErrorCode, openapi, Config};
+use pictoe_api::{app, app_with_engine, error::ErrorCode, openapi, Config};
 use serde_json::Value;
+use support::{png, FakeEngine};
 use tower::ServiceExt;
 
 fn spec() -> Value {
@@ -31,7 +34,14 @@ fn all_error_codes() -> Vec<ErrorCode> {
         | JobNotFound
         | JobAlreadyFinished
         | TooManyJobs
-        | NotFound => (),
+        | NotFound
+        | ImageRequired
+        | InvalidImage
+        | UnsupportedImage
+        | ResultNotAvailable
+        | EngineRejectedImage
+        | EngineFailed
+        | EngineTimedOut => (),
     };
     vec![
         InvalidJson,
@@ -44,6 +54,13 @@ fn all_error_codes() -> Vec<ErrorCode> {
         JobAlreadyFinished,
         TooManyJobs,
         NotFound,
+        ImageRequired,
+        InvalidImage,
+        UnsupportedImage,
+        ResultNotAvailable,
+        EngineRejectedImage,
+        EngineFailed,
+        EngineTimedOut,
     ]
 }
 
@@ -124,31 +141,104 @@ fn req(method: Method, uri: &str, body: &str) -> Request<Body> {
         .unwrap()
 }
 
-/// Sends real requests and checks every (method, path, status) that comes back is documented,
-/// that every documented status was seen (so the spec doesn't over-promise), that error bodies
-/// have the documented shape with a documented code, and that the documented headers are present.
-/// `408` (request timeout) is documented but not provoked here.
+type Seen = BTreeSet<(String, String, u16)>;
+
+/// Sends one real request and checks the answer is documented: the (method, path, status) is in
+/// the spec, an error body has the standard shape with a documented code, and every documented
+/// header is really present. Records what it saw.
+async fn check(
+    router: &Router,
+    spec: &Value,
+    seen: &mut Seen,
+    method: Method,
+    spec_path: &str,
+    path: &str,
+    body: &str,
+) -> (StatusCode, Value) {
+    let codes = strings(&spec["components"]["schemas"]["ErrorCode"]["enum"]);
+    let (status, headers, json) = call(router, req(method.clone(), path, body)).await;
+    let key = (
+        method.as_str().to_lowercase(),
+        spec_path.to_string(),
+        status.as_u16(),
+    );
+    let documented = &spec["paths"][spec_path][&key.0]["responses"][status.as_str()];
+    assert!(
+        !documented.is_null(),
+        "{} {} answered {} but the spec does not document that",
+        method,
+        spec_path,
+        status
+    );
+
+    // Documented error bodies: the standard shape, with a documented code.
+    let schema_ref = documented["content"]["application/json"]["schema"]["$ref"].as_str();
+    if schema_ref == Some("#/components/schemas/ErrorBody") {
+        let code = json["error"]["code"].as_str().unwrap_or_default();
+        assert!(
+            codes.contains(code),
+            "{} {} sent undocumented code {:?}",
+            method,
+            spec_path,
+            code
+        );
+        assert!(
+            json["error"]["message"]
+                .as_str()
+                .is_some_and(|m| !m.is_empty()),
+            "{} {} sent no message",
+            method,
+            spec_path
+        );
+    }
+    // Documented headers are really sent.
+    if let Some(documented_headers) = documented["headers"].as_object() {
+        for name in documented_headers.keys() {
+            assert!(
+                headers.contains_key(name.to_lowercase().as_str()),
+                "{} {} {} is missing documented header {}",
+                method,
+                spec_path,
+                status,
+                name
+            );
+        }
+    }
+    seen.insert(key);
+    (status, json)
+}
+
+/// Sends real requests to the service with no engine and then to one with an engine, and checks
+/// that every (method, path, status) that comes back is documented and that every documented
+/// status was seen (so the spec doesn't over-promise). `408` (request timeout) is documented but
+/// not provoked here.
 #[tokio::test(start_paused = true)]
 async fn the_service_behaves_as_the_spec_says() {
+    let spec = spec();
+    let random = "7d1f1f6e-6a58-4a5e-9a6b-0d5b0f8d3c11";
+    let mut seen: Seen = BTreeSet::new();
+
+    // ---- A service with no engine ----
     let router = app(Config {
         max_jobs: 1,
         max_body_bytes: 64,
         noop_duration: Duration::from_millis(200),
         ..Config::default()
     });
-    let spec = spec();
-    let codes = strings(&spec["components"]["schemas"]["ErrorCode"]["enum"]);
-    let random = "7d1f1f6e-6a58-4a5e-9a6b-0d5b0f8d3c11";
 
     // Start a job first so later requests can refer to it.
-    let (status, headers, body) = call(
+    let (status, json) = check(
         &router,
-        req(Method::POST, "/jobs", r#"{"operation":"noop"}"#),
+        &spec,
+        &mut seen,
+        Method::POST,
+        "/jobs",
+        "/jobs",
+        r#"{"operation":"noop"}"#,
     )
     .await;
     assert_eq!(status, StatusCode::ACCEPTED);
-    let id = body["id"].as_str().unwrap().to_string();
-    assert_eq!(headers[header::LOCATION], format!("/jobs/{id}").as_str());
+    let id = json["id"].as_str().unwrap().to_string();
     let job_path = format!("/jobs/{id}");
 
     let oversized = format!(r#"{{"operation":"{}"}}"#, "x".repeat(100));
@@ -212,62 +302,120 @@ async fn the_service_behaves_as_the_spec_says() {
             format!("/jobs/{random}"),
             String::new(),
         ),
+        (
+            Method::GET,
+            "/jobs/{id}/result",
+            job_path.clone() + "/result",
+            String::new(),
+        ), // 409: cancelled
+        (
+            Method::GET,
+            "/jobs/{id}/result",
+            "/jobs/not-a-uuid/result".into(),
+            String::new(),
+        ),
+        (
+            Method::GET,
+            "/jobs/{id}/result",
+            format!("/jobs/{random}/result"),
+            String::new(),
+        ),
     ];
-
     // The first POST above already produced a 202.
-    let mut seen: BTreeSet<(String, String, u16)> =
-        BTreeSet::from([("post".into(), "/jobs".into(), 202)]);
-
     for (method, spec_path, path, body) in cases {
-        let (status, headers, json) = call(&router, req(method.clone(), &path, &body)).await;
-        let key = (
-            method.as_str().to_lowercase(),
-            spec_path.to_string(),
-            status.as_u16(),
-        );
-        let documented = &spec["paths"][spec_path][&key.0]["responses"][status.as_str()];
-        assert!(
-            !documented.is_null(),
-            "{} {} answered {} but the spec does not document that",
-            method,
-            spec_path,
-            status
-        );
+        check(&router, &spec, &mut seen, method, spec_path, &path, &body).await;
+    }
 
-        // Documented error bodies: the standard shape, with a documented code.
-        let schema_ref = documented["content"]["application/json"]["schema"]["$ref"].as_str();
-        if schema_ref == Some("#/components/schemas/ErrorBody") {
-            let code = json["error"]["code"].as_str().unwrap_or_default();
-            assert!(
-                codes.contains(code),
-                "{} {} sent undocumented code {:?}",
-                method,
-                spec_path,
-                code
-            );
-            assert!(
-                json["error"]["message"]
-                    .as_str()
-                    .is_some_and(|m| !m.is_empty()),
-                "{} {} sent no message",
-                method,
-                spec_path
-            );
-        }
-        // Documented headers are really sent.
-        if let Some(documented_headers) = documented["headers"].as_object() {
-            for name in documented_headers.keys() {
-                assert!(
-                    headers.contains_key(name.to_lowercase().as_str()),
-                    "{} {} {} is missing documented header {}",
-                    method,
-                    spec_path,
-                    status,
-                    name
-                );
-            }
-        }
-        seen.insert(key);
+    // ---- A service with an engine ----
+    let (engine, _) = FakeEngine::mask(2, 2);
+    let router = app_with_engine(
+        Config {
+            max_body_bytes: 256,
+            noop_duration: Duration::from_millis(200),
+            ..Config::default()
+        },
+        Some(engine),
+    );
+    let photo = png();
+    let segment = format!(r#"{{"operation":"segment_subject","photo":"{photo}"}}"#);
+    let (status, json) = check(
+        &router,
+        &spec,
+        &mut seen,
+        Method::POST,
+        "/jobs",
+        "/jobs",
+        &segment,
+    )
+    .await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    let id = json["id"].as_str().unwrap().to_string();
+    tokio::time::sleep(Duration::from_millis(500)).await; // the fake engine takes 50 ms
+
+    let (_, json) = check(
+        &router,
+        &spec,
+        &mut seen,
+        Method::GET,
+        "/jobs/{id}",
+        &format!("/jobs/{id}"),
+        "",
+    )
+    .await;
+    assert_eq!(json["status"], "done");
+    assert_eq!(json["result"]["kind"], "mask");
+    let (status, _) = check(
+        &router,
+        &spec,
+        &mut seen,
+        Method::GET,
+        "/jobs/{id}/result",
+        &format!("/jobs/{id}/result"),
+        "",
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    // A noop job finishes with nothing to download.
+    let (_, json) = check(
+        &router,
+        &spec,
+        &mut seen,
+        Method::POST,
+        "/jobs",
+        "/jobs",
+        r#"{"operation":"noop"}"#,
+    )
+    .await;
+    let noop_id = json["id"].as_str().unwrap().to_string();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let (status, _) = check(
+        &router,
+        &spec,
+        &mut seen,
+        Method::GET,
+        "/jobs/{id}/result",
+        &format!("/jobs/{noop_id}/result"),
+        "",
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+
+    for body in [
+        r#"{"operation":"segment_subject"}"#.to_string(),
+        r#"{"operation":"segment_subject","photo":"!!!"}"#.to_string(),
+        r#"{"operation":"segment_subject","photo":"aGVsbG8="}"#.to_string(),
+    ] {
+        check(
+            &router,
+            &spec,
+            &mut seen,
+            Method::POST,
+            "/jobs",
+            "/jobs",
+            &body,
+        )
+        .await;
     }
 
     // Everything documented was observed, except the timeout.

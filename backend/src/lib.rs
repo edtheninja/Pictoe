@@ -3,23 +3,27 @@
 //! The editor never depends on this service: editing, undo and export all run in the browser.
 //! This only exists for operations that cannot, behind a small job API. It deliberately contains
 //! no fake AI. Cloud-only operations are recognised and refused with an honest message, exactly
-//! as the editor's Intent Bar already does, and only the harmless `noop` operation exercises the
-//! job lifecycle (create, poll, cancel, expire).
+//! as the editor's Intent Bar already does, until an [`engine::Engine`] is plugged in (B3). With
+//! one, `segment_subject` runs through it; without one only the harmless `noop` operation
+//! exercises the job lifecycle (create, poll, cancel, expire).
 
 pub mod config;
+pub mod engine;
 pub mod error;
 pub mod jobs;
 pub mod probe;
 
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
 use axum::{
     body::Bytes,
     extract::{rejection::BytesRejection, DefaultBodyLimit, Path, State},
     http::{header, HeaderMap, HeaderValue, Method, StatusCode},
+    response::{IntoResponse, Response},
     routing::get,
     Json, Router,
 };
+use base64::{engine::general_purpose::STANDARD, Engine as _};
 use serde::{Deserialize, Serialize};
 use tower_http::{
     classify::ServerErrorsFailureClass,
@@ -32,18 +36,20 @@ use utoipa::{OpenApi, ToSchema};
 use uuid::Uuid;
 
 pub use config::Config;
-use error::{ApiError, ErrorBody};
-use jobs::{CancelOutcome, JobStatus, JobStore};
+use engine::{Engine, EngineError, ImageFormat, SourceImage};
+use error::{ApiError, ErrorBody, ErrorDetail};
+use jobs::{CancelOutcome, JobStatus, JobStore, Outcome, ResultLookup};
 
 /// Everything the job API recognises. This enum is the single source of truth for the names: the
-/// handler parses with it and the OpenAPI spec lists it. Only `noop` runs today; the rest need a
-/// real cloud model and are refused honestly until B3.
+/// handler parses with it and the OpenAPI spec lists it. `noop` always runs and `segment_subject`
+/// runs when the service has a cloud engine; the rest need models that don't exist yet and are
+/// refused honestly.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Operation {
     /// Does nothing, for a moment. Exercises the job lifecycle (create, poll, cancel, expire).
     Noop,
-    /// Cut out the main subject. Needs the cloud engine.
+    /// Cut out the main subject. Needs the cloud engine and a `photo`. The result is a mask.
     SegmentSubject,
     /// Remove an object and fill in behind it. Needs the cloud engine.
     RemoveObject,
@@ -57,6 +63,8 @@ pub enum Operation {
 struct AppState {
     jobs: JobStore,
     noop_duration: Duration,
+    engine: Option<Arc<dyn Engine>>,
+    job_timeout: Duration,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -72,7 +80,50 @@ struct Health {
 struct JobView {
     id: Uuid,
     status: JobStatus,
+    /// Present once the job is `done` and produced something to fetch.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    result: Option<JobResult>,
+    /// Present when the job is `failed`: a plain-language reason that is safe to show.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<ErrorDetail>,
 }
+
+/// What kind of thing a finished job produced.
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+enum ResultKind {
+    /// A cut-out mask: one byte of coverage per pixel, fetched from `GET /jobs/{id}/result`.
+    Mask,
+}
+
+/// What a finished job produced and how big it is. The bytes themselves are at
+/// `GET /jobs/{id}/result`.
+#[derive(Serialize, ToSchema)]
+struct JobResult {
+    kind: ResultKind,
+    /// Mask width in pixels, 1 to 1024. The mask covers the whole photo, stretched to fit.
+    width: u16,
+    /// Mask height in pixels, 1 to 1024.
+    height: u16,
+}
+
+/// The raw mask bytes, as downloaded (a binary body, not JSON).
+struct MaskBytes;
+
+impl utoipa::PartialSchema for MaskBytes {
+    fn schema() -> utoipa::openapi::RefOr<utoipa::openapi::schema::Schema> {
+        use utoipa::openapi::schema::{KnownFormat, ObjectBuilder, SchemaFormat, Type};
+        ObjectBuilder::new()
+            .schema_type(Type::String)
+            .format(Some(SchemaFormat::KnownFormat(KnownFormat::Binary)))
+            .description(Some(
+                "`width * height` bytes, row by row: 0 for no coverage to 255 for full.",
+            ))
+            .into()
+    }
+}
+
+impl ToSchema for MaskBytes {}
 
 #[derive(Deserialize, ToSchema)]
 struct CreateJob {
@@ -80,16 +131,24 @@ struct CreateJob {
     /// instead of a generic JSON failure.
     #[schema(value_type = Operation)]
     operation: String,
+    /// The photo to work on, base64 (standard alphabet, no `data:` prefix): a JPEG, PNG or WebP.
+    /// Required by operations that work on a photo, ignored by `noop`. The photo is held only
+    /// while the job runs; it is never stored or logged.
+    #[serde(default)]
+    photo: Option<String>,
 }
 
 /// The API contract. `backend/openapi.json` is generated from this and the editor's TypeScript
 /// types are generated from that file, so Rust and TypeScript cannot drift apart silently.
 #[derive(OpenApi)]
 #[openapi(
-    paths(health, create_job, get_job, cancel_job),
+    paths(health, create_job, get_job, get_job_result, cancel_job),
     components(schemas(
         Health,
         JobView,
+        JobResult,
+        ResultKind,
+        MaskBytes,
         JobStatus,
         CreateJob,
         Operation,
@@ -125,7 +184,13 @@ pub fn openapi() -> utoipa::openapi::OpenApi {
     ApiDoc::openapi()
 }
 
+/// The service with no cloud engine: cloud-only operations are refused with `501`.
 pub fn app(config: Config) -> Router {
+    app_with_engine(config, None)
+}
+
+/// The service with an optional cloud engine behind `segment_subject`.
+pub fn app_with_engine(config: Config, engine: Option<Arc<dyn Engine>>) -> Router {
     let origins: Vec<HeaderValue> = config
         .allowed_origins
         .iter()
@@ -145,8 +210,11 @@ pub fn app(config: Config) -> Router {
         .on_failure(log_failure);
 
     let state = AppState {
-        jobs: JobStore::new(config.max_jobs, config.finished_job_ttl),
+        jobs: JobStore::new(config.max_jobs, config.finished_job_ttl)
+            .with_result_budget(config.max_result_bytes),
         noop_duration: config.noop_duration,
+        engine,
+        job_timeout: config.job_timeout,
     };
 
     Router::new()
@@ -154,6 +222,7 @@ pub fn app(config: Config) -> Router {
         .route("/openapi.json", get(|| async { Json(openapi()) }))
         .route("/jobs", axum::routing::post(create_job))
         .route("/jobs/{id}", get(get_job).delete(cancel_job))
+        .route("/jobs/{id}/result", get(get_job_result))
         .fallback(|| async { ApiError::not_found() })
         .layer(DefaultBodyLimit::max(config.max_body_bytes))
         .layer(TimeoutLayer::with_status_code(
@@ -209,10 +278,11 @@ fn parse_id(raw: &str) -> Result<Uuid, ApiError> {
     responses(
         (status = 202, description = "Accepted. The job is queued.", body = JobView,
             headers(("Location" = String, description = "Where to poll: /jobs/{id}"))),
-        (status = 400, description = "Not a JSON object with an `operation`, unreadable, or an unknown operation (`invalid_json`, `invalid_body`, `unknown_operation`).", body = ErrorBody),
+        (status = 400, description = "Not a JSON object with an `operation`, unreadable, an unknown operation, or a photo problem: none sent or not valid base64 (`invalid_json`, `invalid_body`, `unknown_operation`, `image_required`, `invalid_image`).", body = ErrorBody),
         (status = 408, description = "The request took too long. Empty body."),
         (status = 413, description = "The request is too large (`payload_too_large`).", body = ErrorBody),
-        (status = 501, description = "The operation needs the cloud engine, which isn't available yet (`cloud_engine_unavailable`).", body = ErrorBody),
+        (status = 415, description = "The photo isn't a JPEG, PNG or WebP (`unsupported_image`).", body = ErrorBody),
+        (status = 501, description = "The operation needs the cloud engine, which isn't available (`cloud_engine_unavailable`).", body = ErrorBody),
         (status = 503, description = "Too many jobs are active (`too_many_jobs`). Retry after the number of seconds in `Retry-After`.", body = ErrorBody,
             headers(("Retry-After" = u32, description = "Seconds to wait before retrying")))
     )
@@ -238,17 +308,27 @@ async fn create_job(
     let request: CreateJob = serde_json::from_value(value).map_err(|_| ApiError::invalid_json())?;
 
     // Parse with the enum so the names live in exactly one place.
-    match serde_json::from_value::<Operation>(serde_json::Value::String(request.operation.clone()))
-    {
-        Ok(Operation::Noop) => {}
-        Ok(_) => return Err(ApiError::cloud_engine_unavailable()),
-        Err(_) => return Err(ApiError::unknown_operation(&request.operation)),
-    }
+    let operation =
+        serde_json::from_value::<Operation>(serde_json::Value::String(request.operation.clone()))
+            .map_err(|_| ApiError::unknown_operation(&request.operation))?;
 
-    let id = state
-        .jobs
-        .create(state.noop_duration)
-        .map_err(|_| ApiError::too_many_jobs())?;
+    let started = match operation {
+        Operation::Noop => state.jobs.create_noop(state.noop_duration),
+        Operation::SegmentSubject => {
+            // Refuse first when there is no engine, so a service without one answers exactly
+            // as it always has, whatever the request carries.
+            let engine = state
+                .engine
+                .clone()
+                .ok_or_else(ApiError::cloud_engine_unavailable)?;
+            let photo = decode_photo(request.photo.as_deref())?;
+            state
+                .jobs
+                .create(run_segment_subject(engine, photo, state.job_timeout))
+        }
+        _ => return Err(ApiError::cloud_engine_unavailable()),
+    };
+    let id = started.map_err(|_| ApiError::too_many_jobs())?;
 
     let mut headers = HeaderMap::new();
     if let Ok(location) = HeaderValue::from_str(&format!("/jobs/{id}")) {
@@ -260,8 +340,49 @@ async fn create_job(
         Json(JobView {
             id,
             status: JobStatus::Queued,
+            result: None,
+            error: None,
         }),
     ))
+}
+
+/// Base64 in, a photo that is really a JPEG, PNG or WebP out. Judged by its first bytes only.
+fn decode_photo(encoded: Option<&str>) -> Result<SourceImage, ApiError> {
+    let encoded = encoded
+        .filter(|e| !e.is_empty())
+        .ok_or_else(ApiError::image_required)?;
+    let bytes = STANDARD
+        .decode(encoded)
+        .map_err(|_| ApiError::invalid_image())?;
+    let format = ImageFormat::sniff(&bytes).ok_or_else(ApiError::unsupported_image)?;
+    Ok(SourceImage { format, bytes })
+}
+
+/// Runs the engine under a timeout and turns every way it can end into an [`Outcome`]. What the
+/// engine said goes to the logs; the editor only ever gets the fixed, plain-language message.
+async fn run_segment_subject(
+    engine: Arc<dyn Engine>,
+    photo: SourceImage,
+    timeout: Duration,
+) -> Outcome {
+    match tokio::time::timeout(timeout, engine.segment_subject(photo)).await {
+        Ok(Ok(mask)) => Ok(Some(mask)),
+        Ok(Err(EngineError::Rejected(why))) => {
+            tracing::warn!(%why, "the cloud engine couldn't use the photo");
+            Err(error::engine_rejected_image())
+        }
+        Ok(Err(EngineError::Failed(why))) => {
+            tracing::error!(%why, "the cloud engine failed");
+            Err(error::engine_failed())
+        }
+        Err(_) => {
+            tracing::warn!(
+                timeout_secs = timeout.as_secs(),
+                "the cloud engine timed out"
+            );
+            Err(error::engine_timed_out())
+        }
+    }
 }
 
 /// Check a job's status.
@@ -271,7 +392,7 @@ async fn create_job(
     tag = "jobs",
     params(("id" = Uuid, Path, description = "The job id returned by `POST /jobs`")),
     responses(
-        (status = 200, description = "The job's current status.", body = JobView),
+        (status = 200, description = "The job's current status, with its `result` once done or its `error` if it failed.", body = JobView),
         (status = 400, description = "That isn't a valid job id (`invalid_job_id`).", body = ErrorBody),
         (status = 404, description = "No such job, or it has expired (`job_not_found`).", body = ErrorBody)
     )
@@ -281,8 +402,50 @@ async fn get_job(
     Path(raw): Path<String>,
 ) -> Result<Json<JobView>, ApiError> {
     let id = parse_id(&raw)?;
-    let status = state.jobs.status(id).ok_or_else(ApiError::job_not_found)?;
-    Ok(Json(JobView { id, status }))
+    let info = state.jobs.info(id).ok_or_else(ApiError::job_not_found)?;
+    Ok(Json(JobView {
+        id,
+        status: info.status,
+        result: info.result.map(|(width, height)| JobResult {
+            kind: ResultKind::Mask,
+            width,
+            height,
+        }),
+        error: info.failure,
+    }))
+}
+
+/// Download a finished job's mask.
+#[utoipa::path(
+    get,
+    path = "/jobs/{id}/result",
+    tag = "jobs",
+    params(("id" = Uuid, Path, description = "The job id returned by `POST /jobs`")),
+    responses(
+        (status = 200, description = "The mask: `width * height` bytes, row by row. Its size is in the job's `result`. Never cached.", content_type = "application/octet-stream", body = MaskBytes,
+            headers(("Cache-Control" = String, description = "`no-store`: the mask is derived from a private photo"))),
+        (status = 400, description = "That isn't a valid job id (`invalid_job_id`).", body = ErrorBody),
+        (status = 404, description = "No such job, or it has expired (`job_not_found`).", body = ErrorBody),
+        (status = 409, description = "The job has no result: still running, failed, cancelled, or an operation that makes none (`result_not_available`).", body = ErrorBody)
+    )
+)]
+async fn get_job_result(
+    State(state): State<AppState>,
+    Path(raw): Path<String>,
+) -> Result<Response, ApiError> {
+    match state.jobs.result(parse_id(&raw)?) {
+        ResultLookup::Ready(mask) => Ok((
+            StatusCode::OK,
+            [
+                (header::CONTENT_TYPE, "application/octet-stream"),
+                (header::CACHE_CONTROL, "no-store"),
+            ],
+            Bytes::copy_from_slice(mask.data()),
+        )
+            .into_response()),
+        ResultLookup::NotAvailable => Err(ApiError::result_not_available()),
+        ResultLookup::NotFound => Err(ApiError::job_not_found()),
+    }
 }
 
 /// Cancel a job that hasn't finished.

@@ -53,6 +53,8 @@ PICTOE_ALLOWED_ORIGINS=http://localhost:8080,https://pictoe.example cargo run
 | `PICTOE_REQUEST_TIMEOUT_SECS` | `30` | Per-request timeout |
 | `PICTOE_MAX_JOBS` | `1000` | Most *active* jobs at once |
 | `PICTOE_JOB_TTL_SECS` | `3600` | How long a finished job stays readable |
+| `PICTOE_JOB_TIMEOUT_SECS` | `60` | How long the cloud engine may spend on one job before it is given up on (`engine_timed_out`) |
+| `PICTOE_MAX_RESULT_BYTES` | `67108864` | Most bytes of finished masks held in memory (at least 1 MiB, the size of one). The oldest finished jobs are forgotten first |
 | `RUST_LOG` | `info` | Log level |
 
 Bad configuration exits with code 2 and a plain message; a port already in use exits with 1.
@@ -87,9 +89,11 @@ holding one stripped binary, running as the unprivileged user `65532`.
 |---|---|
 | `GET /health` | `200 {"status":"ok","version":"…"}` |
 | `POST /jobs` `{"operation":"noop"}` | `202 {"id","status":"queued"}` + `Location: /jobs/{id}` |
-| `POST /jobs` with a cloud-only operation (`segment_subject`, `remove_object`, `replace_sky`, `expand_canvas`) | `501 cloud_engine_unavailable` |
+| `POST /jobs` with a cloud-only operation (`segment_subject`, `remove_object`, `replace_sky`, `expand_canvas`) | `501 cloud_engine_unavailable`. This is what the shipped binary does today: it has no engine |
+| `POST /jobs` `{"operation":"segment_subject","photo":"<base64>"}` on a service **with** an engine | `202` like any job. A missing or unreadable photo is `400 image_required` / `invalid_image`; a photo that isn't a JPEG, PNG or WebP (judged by its first bytes) is `415 unsupported_image` |
 | `POST /jobs` with anything else | `400 unknown_operation` |
-| `GET /jobs/{id}` | `200 {"id","status"}` where status is `queued`, `running`, `done` or `cancelled` |
+| `GET /jobs/{id}` | `200 {"id","status"}` where status is `queued`, `running`, `done`, `failed` or `cancelled`. A done engine job adds `"result":{"kind":"mask","width","height"}`; a failed one adds `"error":{"code","message"}` |
+| `GET /jobs/{id}/result` | `200` with the mask bytes (`application/octet-stream`, `Cache-Control: no-store`): `width * height` bytes, one per pixel, 0 to 255. `409 result_not_available` if there is no result (running, failed, cancelled, or a `noop`) |
 | `DELETE /jobs/{id}` | `204` if cancelled now, `409` if already finished, `404` if unknown or expired |
 
 Every error has one shape, with messages written in the same plain language as the editor:
@@ -136,12 +140,29 @@ real workload.**
 - **It doesn't compare** against a TypeScript gateway. If you want that comparison, build the same
   `/health` and `/jobs` in TypeScript and measure it the same way.
 
+## The engine seam (B3, first slice)
+
+Cloud work goes through one trait, `engine::Engine`, so a provider can be swapped without touching
+a route. A job runs the engine's future under `PICTOE_JOB_TIMEOUT_SECS`; cancelling the job drops
+that future, which is what stops the provider call (a test proves it). A mask can only be built
+through `MaskBitmap::new`, which enforces the editor's limits (each side 1 to 1024 pixels, exactly
+one byte per pixel), so the service can never hand the editor a mask it would refuse.
+
+What an engine says when it fails goes to the logs. The editor only ever gets one of three fixed
+plain-language messages (`engine_rejected_image`, `engine_failed`, `engine_timed_out`), and a test
+checks that nothing the engine said reaches the response. The photo lives only inside the running
+job: it is not stored, not logged (`Debug` prints a size, never bytes) and not echoed.
+
+The shipped binary has **no engine**, so `segment_subject` is still `501`. The tests drive the
+real router with a scripted stand-in (`tests/support`), which is never part of the service.
+
 ## Still to do (see ../ROADMAP.md, Backend track)
 
 - **B1:** done: CI (`fmt`, `clippy`, `test`) and the Dockerfile above. Still undecided: where to host it.
 - **B2:** an OpenAPI spec and generated TypeScript types for the editor, and the decision on how
   cloud results stay non-destructive in the edit model.
-- **B3:** the provider adapter, server-side API keys, rate limits per client and a daily spend cap.
+- **B3:** the engine seam is built (see below). Still to do: a real provider adapter with
+  server-side API keys, retry with backoff, rate limits per client and a daily spend cap.
 - **B4:** image upload handling with short retention, consent copy in the editor, and no image
   content in logs.
 - **Auth:** none yet. Decide how anonymous use is protected once calls cost money.

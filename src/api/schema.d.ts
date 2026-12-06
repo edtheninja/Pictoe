@@ -56,6 +56,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/jobs/{id}/result": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download a finished job's mask. */
+        get: operations["get_job_result"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -66,6 +83,12 @@ export interface components {
              *     instead of a generic JSON failure.
              */
             operation: components["schemas"]["Operation"];
+            /**
+             * @description The photo to work on, base64 (standard alphabet, no `data:` prefix): a JPEG, PNG or WebP.
+             *     Required by operations that work on a photo, ignored by `noop`. The photo is held only
+             *     while the job runs; it is never stored or logged.
+             */
+            photo?: string | null;
         };
         /**
          * @description Every error leaves the service in this one shape: `{"error": {"code": "...", "message": "..."}}`.
@@ -79,7 +102,7 @@ export interface components {
          *     sends, the OpenAPI spec and the editor's generated TypeScript type all come from it.
          * @enum {string}
          */
-        ErrorCode: "invalid_json" | "payload_too_large" | "invalid_body" | "unknown_operation" | "cloud_engine_unavailable" | "invalid_job_id" | "job_not_found" | "job_already_finished" | "too_many_jobs" | "not_found";
+        ErrorCode: "invalid_json" | "payload_too_large" | "invalid_body" | "unknown_operation" | "cloud_engine_unavailable" | "invalid_job_id" | "job_not_found" | "job_already_finished" | "too_many_jobs" | "not_found" | "image_required" | "invalid_image" | "unsupported_image" | "result_not_available" | "engine_rejected_image" | "engine_failed" | "engine_timed_out";
         /** @description What went wrong, for the editor to act on and for a person to read. */
         ErrorDetail: {
             code: components["schemas"]["ErrorCode"];
@@ -96,22 +119,52 @@ export interface components {
             version: string;
         };
         /**
-         * @description Where a job is in its life. `done` and `cancelled` are final.
+         * @description What a finished job produced and how big it is. The bytes themselves are at
+         *     `GET /jobs/{id}/result`.
+         */
+        JobResult: {
+            /**
+             * Format: int32
+             * @description Mask height in pixels, 1 to 1024.
+             */
+            height: number;
+            kind: components["schemas"]["ResultKind"];
+            /**
+             * Format: int32
+             * @description Mask width in pixels, 1 to 1024. The mask covers the whole photo, stretched to fit.
+             */
+            width: number;
+        };
+        /**
+         * @description Where a job is in its life. `done`, `failed` and `cancelled` are final.
          * @enum {string}
          */
-        JobStatus: "queued" | "running" | "done" | "cancelled";
+        JobStatus: "queued" | "running" | "done" | "failed" | "cancelled";
         JobView: {
+            error?: null | components["schemas"]["ErrorDetail"];
             /** Format: uuid */
             id: string;
+            result?: null | components["schemas"]["JobResult"];
             status: components["schemas"]["JobStatus"];
         };
         /**
+         * Format: binary
+         * @description `width * height` bytes, row by row: 0 for no coverage to 255 for full.
+         */
+        MaskBytes: string;
+        /**
          * @description Everything the job API recognises. This enum is the single source of truth for the names: the
-         *     handler parses with it and the OpenAPI spec lists it. Only `noop` runs today; the rest need a
-         *     real cloud model and are refused honestly until B3.
+         *     handler parses with it and the OpenAPI spec lists it. `noop` always runs and `segment_subject`
+         *     runs when the service has a cloud engine; the rest need models that don't exist yet and are
+         *     refused honestly.
          * @enum {string}
          */
         Operation: "noop" | "segment_subject" | "remove_object" | "replace_sky" | "expand_canvas";
+        /**
+         * @description What kind of thing a finished job produced.
+         * @enum {string}
+         */
+        ResultKind: "mask";
     };
     responses: never;
     parameters: never;
@@ -165,7 +218,7 @@ export interface operations {
                     "application/json": components["schemas"]["JobView"];
                 };
             };
-            /** @description Not a JSON object with an `operation`, unreadable, or an unknown operation (`invalid_json`, `invalid_body`, `unknown_operation`). */
+            /** @description Not a JSON object with an `operation`, unreadable, an unknown operation, or a photo problem: none sent or not valid base64 (`invalid_json`, `invalid_body`, `unknown_operation`, `image_required`, `invalid_image`). */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -190,7 +243,16 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The operation needs the cloud engine, which isn't available yet (`cloud_engine_unavailable`). */
+            /** @description The photo isn't a JPEG, PNG or WebP (`unsupported_image`). */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The operation needs the cloud engine, which isn't available (`cloud_engine_unavailable`). */
             501: {
                 headers: {
                     [name: string]: unknown;
@@ -224,7 +286,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The job's current status. */
+            /** @description The job's current status, with its `result` once done or its `error` if it failed. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -291,6 +353,58 @@ export interface operations {
                 };
             };
             /** @description The job had already finished (`job_already_finished`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_job_result: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The job id returned by `POST /jobs` */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The mask: `width * height` bytes, row by row. Its size is in the job's `result`. Never cached. */
+            200: {
+                headers: {
+                    /** @description `no-store`: the mask is derived from a private photo */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": components["schemas"]["MaskBytes"];
+                };
+            };
+            /** @description That isn't a valid job id (`invalid_job_id`). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such job, or it has expired (`job_not_found`). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The job has no result: still running, failed, cancelled, or an operation that makes none (`result_not_available`). */
             409: {
                 headers: {
                     [name: string]: unknown;

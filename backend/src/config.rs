@@ -14,6 +14,11 @@ pub struct Config {
     pub finished_job_ttl: Duration,
     /// How long the harmless `noop` operation pretends to work. Real operations replace this.
     pub noop_duration: Duration,
+    /// How long the cloud engine may take on one job before it is given up on.
+    pub job_timeout: Duration,
+    /// Most bytes of finished results (cut-out masks) kept in memory at once. When a new result
+    /// would go over, the oldest finished jobs are forgotten first.
+    pub max_result_bytes: usize,
 }
 
 impl Default for Config {
@@ -26,6 +31,8 @@ impl Default for Config {
             max_jobs: 1000,
             finished_job_ttl: Duration::from_secs(3600),
             noop_duration: Duration::from_millis(1500),
+            job_timeout: Duration::from_secs(60),
+            max_result_bytes: 64 * 1024 * 1024,
         }
     }
 }
@@ -114,9 +121,29 @@ impl Config {
             "PICTOE_JOB_TTL_SECS",
             config.finished_job_ttl.as_secs(),
         )?);
+        config.job_timeout = Duration::from_secs(number(
+            &lookup,
+            "PICTOE_JOB_TIMEOUT_SECS",
+            config.job_timeout.as_secs(),
+        )?);
+        config.max_result_bytes = number(
+            &lookup,
+            "PICTOE_MAX_RESULT_BYTES",
+            config.max_result_bytes as u64,
+        )? as usize;
+        // One mask can be this big, so a smaller budget could never hold even one result.
+        if config.max_result_bytes < MIN_RESULT_BYTES {
+            return Err(ConfigError::InvalidNumber {
+                key: "PICTOE_MAX_RESULT_BYTES",
+                value: config.max_result_bytes.to_string(),
+            });
+        }
         Ok(config)
     }
 }
+
+/// The largest single result: a 1024 x 1024 mask, one byte a pixel.
+pub const MIN_RESULT_BYTES: usize = 1024 * 1024;
 
 #[cfg(test)]
 mod tests {
@@ -158,6 +185,29 @@ mod tests {
         );
         assert_eq!(c.max_jobs, 5);
         assert_eq!(c.finished_job_ttl, Duration::from_secs(60));
+    }
+
+    #[test]
+    fn engine_limits_have_defaults_and_can_be_set() {
+        let c = from(&[]).unwrap();
+        assert_eq!(c.job_timeout, Duration::from_secs(60));
+        assert_eq!(c.max_result_bytes, 64 * 1024 * 1024);
+        let c = from(&[
+            ("PICTOE_JOB_TIMEOUT_SECS", "20"),
+            ("PICTOE_MAX_RESULT_BYTES", "2097152"),
+        ])
+        .unwrap();
+        assert_eq!(c.job_timeout, Duration::from_secs(20));
+        assert_eq!(c.max_result_bytes, 2 * 1024 * 1024);
+    }
+
+    #[test]
+    fn a_result_budget_too_small_for_one_mask_is_refused() {
+        assert!(matches!(
+            from(&[("PICTOE_MAX_RESULT_BYTES", "1000")]),
+            Err(ConfigError::InvalidNumber { .. })
+        ));
+        assert!(from(&[("PICTOE_MAX_RESULT_BYTES", "1048576")]).is_ok());
     }
 
     #[test]

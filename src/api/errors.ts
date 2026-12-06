@@ -19,6 +19,16 @@ const MESSAGES = {
   job_already_finished: "That job has already finished.",
   too_many_jobs: "The cloud engine is busy. Try again in a moment. Your current edits remain safe.",
   not_found: "There's nothing at that address.",
+  image_required: "This tool needs a photo to work on, and none was sent.",
+  invalid_image: "That photo couldn't be read.",
+  unsupported_image: "The cloud engine can only take JPEG, PNG or WebP photos.",
+  result_not_available: "That job has no result. It may still be running, or it didn't finish.",
+  engine_rejected_image:
+    "The cloud engine couldn't use that photo. Your current edits remain safe.",
+  engine_failed:
+    "The cloud engine ran into a problem. Try again in a moment. Your current edits remain safe.",
+  engine_timed_out:
+    "The cloud engine took too long. Try again in a moment. Your current edits remain safe.",
 } satisfies Record<ApiErrorCode, string>;
 
 const FALLBACK = "Something went wrong with the cloud engine. Your current edits remain safe.";

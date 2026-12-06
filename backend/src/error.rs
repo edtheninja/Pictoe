@@ -21,6 +21,13 @@ pub enum ErrorCode {
     JobAlreadyFinished,
     TooManyJobs,
     NotFound,
+    ImageRequired,
+    InvalidImage,
+    UnsupportedImage,
+    ResultNotAvailable,
+    EngineRejectedImage,
+    EngineFailed,
+    EngineTimedOut,
 }
 
 impl ErrorCode {
@@ -37,12 +44,19 @@ impl ErrorCode {
             Self::JobAlreadyFinished => "job_already_finished",
             Self::TooManyJobs => "too_many_jobs",
             Self::NotFound => "not_found",
+            Self::ImageRequired => "image_required",
+            Self::InvalidImage => "invalid_image",
+            Self::UnsupportedImage => "unsupported_image",
+            Self::ResultNotAvailable => "result_not_available",
+            Self::EngineRejectedImage => "engine_rejected_image",
+            Self::EngineFailed => "engine_failed",
+            Self::EngineTimedOut => "engine_timed_out",
         }
     }
 }
 
 /// What went wrong, for the editor to act on and for a person to read.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct ErrorDetail {
     pub code: ErrorCode,
     /// Plain-language explanation, safe to show to a user.
@@ -162,12 +176,70 @@ impl ApiError {
         )
     }
 
+    pub fn image_required() -> Self {
+        Self::new(
+            StatusCode::BAD_REQUEST,
+            ErrorCode::ImageRequired,
+            "This tool needs a photo to work on, and none was sent.",
+        )
+    }
+
+    pub fn invalid_image() -> Self {
+        Self::new(
+            StatusCode::BAD_REQUEST,
+            ErrorCode::InvalidImage,
+            "That photo couldn't be read.",
+        )
+    }
+
+    pub fn unsupported_image() -> Self {
+        Self::new(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            ErrorCode::UnsupportedImage,
+            "The cloud engine can only take JPEG, PNG or WebP photos.",
+        )
+    }
+
+    pub fn result_not_available() -> Self {
+        Self::new(
+            StatusCode::CONFLICT,
+            ErrorCode::ResultNotAvailable,
+            "That job has no result. It may still be running, or it didn't finish.",
+        )
+    }
+
     pub fn status(&self) -> StatusCode {
         self.status
     }
 
     pub fn code(&self) -> &'static str {
         self.code.as_str()
+    }
+}
+
+/// How a job that did not succeed is described to the editor. These are plain-language and fixed:
+/// whatever the engine or its provider said is logged, never passed on, because it could carry
+/// details that are not the user's business (or contain pieces of the request).
+pub fn engine_rejected_image() -> ErrorDetail {
+    ErrorDetail {
+        code: ErrorCode::EngineRejectedImage,
+        message: "The cloud engine couldn't use that photo. Your current edits remain safe.".into(),
+    }
+}
+
+pub fn engine_failed() -> ErrorDetail {
+    ErrorDetail {
+        code: ErrorCode::EngineFailed,
+        message: "The cloud engine ran into a problem. Try again in a moment. Your current edits remain safe.".into(),
+    }
+}
+
+pub fn engine_timed_out() -> ErrorDetail {
+    ErrorDetail {
+        code: ErrorCode::EngineTimedOut,
+        message:
+            "The cloud engine took too long. Try again in a moment. Your current edits remain safe."
+                .into(),
     }
 }
 

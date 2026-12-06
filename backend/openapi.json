@@ -67,7 +67,7 @@
             }
           },
           "400": {
-            "description": "Not a JSON object with an `operation`, unreadable, or an unknown operation (`invalid_json`, `invalid_body`, `unknown_operation`).",
+            "description": "Not a JSON object with an `operation`, unreadable, an unknown operation, or a photo problem: none sent or not valid base64 (`invalid_json`, `invalid_body`, `unknown_operation`, `image_required`, `invalid_image`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -89,8 +89,18 @@
               }
             }
           },
+          "415": {
+            "description": "The photo isn't a JPEG, PNG or WebP (`unsupported_image`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "501": {
-            "description": "The operation needs the cloud engine, which isn't available yet (`cloud_engine_unavailable`).",
+            "description": "The operation needs the cloud engine, which isn't available (`cloud_engine_unavailable`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -143,7 +153,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The job's current status.",
+            "description": "The job's current status, with its `result` once done or its `error` if it failed.",
             "content": {
               "application/json": {
                 "schema": {
@@ -228,6 +238,77 @@
           }
         }
       }
+    },
+    "/jobs/{id}/result": {
+      "get": {
+        "tags": [
+          "jobs"
+        ],
+        "summary": "Download a finished job's mask.",
+        "operationId": "get_job_result",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The job id returned by `POST /jobs`",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The mask: `width * height` bytes, row by row. Its size is in the job's `result`. Never cached.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "`no-store`: the mask is derived from a private photo"
+              }
+            },
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaskBytes"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "That isn't a valid job id (`invalid_job_id`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such job, or it has expired (`job_not_found`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The job has no result: still running, failed, cancelled, or an operation that makes none (`result_not_available`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -241,6 +322,13 @@
           "operation": {
             "$ref": "#/components/schemas/Operation",
             "description": "What to do. Parsed leniently so an unknown name gets a clear `unknown_operation` error\ninstead of a generic JSON failure."
+          },
+          "photo": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The photo to work on, base64 (standard alphabet, no `data:` prefix): a JPEG, PNG or WebP.\nRequired by operations that work on a photo, ignored by `noop`. The photo is held only\nwhile the job runs; it is never stored or logged."
           }
         }
       },
@@ -269,7 +357,14 @@
           "job_not_found",
           "job_already_finished",
           "too_many_jobs",
-          "not_found"
+          "not_found",
+          "image_required",
+          "invalid_image",
+          "unsupported_image",
+          "result_not_available",
+          "engine_rejected_image",
+          "engine_failed",
+          "engine_timed_out"
         ]
       },
       "ErrorDetail": {
@@ -307,13 +402,40 @@
           }
         }
       },
+      "JobResult": {
+        "type": "object",
+        "description": "What a finished job produced and how big it is. The bytes themselves are at\n`GET /jobs/{id}/result`.",
+        "required": [
+          "kind",
+          "width",
+          "height"
+        ],
+        "properties": {
+          "height": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Mask height in pixels, 1 to 1024.",
+            "minimum": 0
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ResultKind"
+          },
+          "width": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Mask width in pixels, 1 to 1024. The mask covers the whole photo, stretched to fit.",
+            "minimum": 0
+          }
+        }
+      },
       "JobStatus": {
         "type": "string",
-        "description": "Where a job is in its life. `done` and `cancelled` are final.",
+        "description": "Where a job is in its life. `done`, `failed` and `cancelled` are final.",
         "enum": [
           "queued",
           "running",
           "done",
+          "failed",
           "cancelled"
         ]
       },
@@ -324,24 +446,58 @@
           "status"
         ],
         "properties": {
+          "error": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ErrorDetail",
+                "description": "Present when the job is `failed`: a plain-language reason that is safe to show."
+              }
+            ]
+          },
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "result": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/JobResult",
+                "description": "Present once the job is `done` and produced something to fetch."
+              }
+            ]
           },
           "status": {
             "$ref": "#/components/schemas/JobStatus"
           }
         }
       },
+      "MaskBytes": {
+        "type": "string",
+        "format": "binary",
+        "description": "`width * height` bytes, row by row: 0 for no coverage to 255 for full."
+      },
       "Operation": {
         "type": "string",
-        "description": "Everything the job API recognises. This enum is the single source of truth for the names: the\nhandler parses with it and the OpenAPI spec lists it. Only `noop` runs today; the rest need a\nreal cloud model and are refused honestly until B3.",
+        "description": "Everything the job API recognises. This enum is the single source of truth for the names: the\nhandler parses with it and the OpenAPI spec lists it. `noop` always runs and `segment_subject`\nruns when the service has a cloud engine; the rest need models that don't exist yet and are\nrefused honestly.",
         "enum": [
           "noop",
           "segment_subject",
           "remove_object",
           "replace_sky",
           "expand_canvas"
+        ]
+      },
+      "ResultKind": {
+        "type": "string",
+        "description": "What kind of thing a finished job produced.",
+        "enum": [
+          "mask"
         ]
       }
     }
