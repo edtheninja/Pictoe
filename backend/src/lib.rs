@@ -11,14 +11,21 @@ pub mod config;
 pub mod engine;
 pub mod error;
 pub mod jobs;
+pub mod limits;
 pub mod probe;
 
-use std::{sync::Arc, time::Duration};
+use std::{
+    net::{IpAddr, SocketAddr},
+    sync::Arc,
+    time::Duration,
+};
 
 use axum::{
     body::Bytes,
-    extract::{rejection::BytesRejection, DefaultBodyLimit, Path, State},
-    http::{header, HeaderMap, HeaderValue, Method, StatusCode},
+    extract::{
+        connect_info::ConnectInfo, rejection::BytesRejection, DefaultBodyLimit, Path, State,
+    },
+    http::{header, request::Parts, HeaderMap, HeaderName, HeaderValue, Method, StatusCode},
     response::{IntoResponse, Response},
     routing::get,
     Json, Router,
@@ -39,6 +46,7 @@ pub use config::Config;
 use engine::{Engine, EngineError, ImageFormat, SourceImage};
 use error::{ApiError, ErrorBody, ErrorDetail};
 use jobs::{CancelOutcome, JobStatus, JobStore, Outcome, ResultLookup};
+use limits::{ClientKey, RateLimiter, SpendCap};
 
 /// Everything the job API recognises. This enum is the single source of truth for the names: the
 /// handler parses with it and the OpenAPI spec lists it. `noop` always runs and `segment_subject`
@@ -65,6 +73,9 @@ struct AppState {
     noop_duration: Duration,
     engine: Option<Arc<dyn Engine>>,
     job_timeout: Duration,
+    rate_limiter: Arc<RateLimiter>,
+    spend_cap: Arc<SpendCap>,
+    client_ip_header: Option<HeaderName>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -215,6 +226,15 @@ pub fn app_with_engine(config: Config, engine: Option<Arc<dyn Engine>>) -> Route
         noop_duration: config.noop_duration,
         engine,
         job_timeout: config.job_timeout,
+        rate_limiter: Arc::new(RateLimiter::new(
+            config.rate_limit_jobs,
+            config.rate_limit_window,
+        )),
+        spend_cap: Arc::new(SpendCap::new(config.daily_job_cap)),
+        client_ip_header: config
+            .client_ip_header
+            .as_deref()
+            .and_then(|name| HeaderName::from_bytes(name.as_bytes()).ok()),
     };
 
     Router::new()
@@ -282,13 +302,16 @@ fn parse_id(raw: &str) -> Result<Uuid, ApiError> {
         (status = 408, description = "The request took too long. Empty body."),
         (status = 413, description = "The request is too large (`payload_too_large`).", body = ErrorBody),
         (status = 415, description = "The photo isn't a JPEG, PNG or WebP (`unsupported_image`).", body = ErrorBody),
+        (status = 429, description = "This client has started too many engine jobs for now (`rate_limited`). Retry after the number of seconds in `Retry-After`.", body = ErrorBody,
+            headers(("Retry-After" = u32, description = "Seconds to wait before retrying"))),
         (status = 501, description = "The operation needs the cloud engine, which isn't available (`cloud_engine_unavailable`).", body = ErrorBody),
-        (status = 503, description = "Too many jobs are active (`too_many_jobs`). Retry after the number of seconds in `Retry-After`.", body = ErrorBody,
+        (status = 503, description = "Too many jobs are active (`too_many_jobs`), or the engine's daily limit is used up (`daily_limit_reached`). Retry after the number of seconds in `Retry-After`.", body = ErrorBody,
             headers(("Retry-After" = u32, description = "Seconds to wait before retrying")))
     )
 )]
 async fn create_job(
     State(state): State<AppState>,
+    parts: Parts,
     body: Result<Bytes, BytesRejection>,
 ) -> Result<(StatusCode, HeaderMap, Json<JobView>), ApiError> {
     let bytes = body.map_err(|rejection| {
@@ -312,8 +335,11 @@ async fn create_job(
         serde_json::from_value::<Operation>(serde_json::Value::String(request.operation.clone()))
             .map_err(|_| ApiError::unknown_operation(&request.operation))?;
 
-    let started = match operation {
-        Operation::Noop => state.jobs.create_noop(state.noop_duration),
+    let id = match operation {
+        Operation::Noop => state
+            .jobs
+            .create_noop(state.noop_duration)
+            .map_err(|_| ApiError::too_many_jobs())?,
         Operation::SegmentSubject => {
             // Refuse first when there is no engine, so a service without one answers exactly
             // as it always has, whatever the request carries.
@@ -321,14 +347,34 @@ async fn create_job(
                 .engine
                 .clone()
                 .ok_or_else(ApiError::cloud_engine_unavailable)?;
+            // Cheap refusals come before the limits, so a bad request never uses up anyone's
+            // allowance.
             let photo = decode_photo(request.photo.as_deref())?;
+
+            let client = client_of(&parts, state.client_ip_header.as_ref());
             state
+                .rate_limiter
+                .check(client)
+                .map_err(|wait| ApiError::rate_limited(retry_secs(wait)))?;
+            let unit = state
+                .spend_cap
+                .try_acquire()
+                .map_err(|wait| ApiError::daily_limit_reached(retry_secs(wait)))?;
+
+            match state
                 .jobs
                 .create(run_segment_subject(engine, photo, state.job_timeout))
+            {
+                Ok(id) => id,
+                Err(_) => {
+                    // No job started, so no engine call will be paid for: give the unit back.
+                    state.spend_cap.release(unit);
+                    return Err(ApiError::too_many_jobs());
+                }
+            }
         }
         _ => return Err(ApiError::cloud_engine_unavailable()),
     };
-    let id = started.map_err(|_| ApiError::too_many_jobs())?;
 
     let mut headers = HeaderMap::new();
     if let Ok(location) = HeaderValue::from_str(&format!("/jobs/{id}")) {
@@ -344,6 +390,34 @@ async fn create_job(
             error: None,
         }),
     ))
+}
+
+/// Who is asking. With `client_ip_header` set (the service sits behind a proxy that fills it in),
+/// the last address in that header, which is the one the proxy itself appended; otherwise the
+/// address the connection came from. The header is ignored unless configured: a client could
+/// write anything in it. Addresses are never logged.
+fn client_of(parts: &Parts, header: Option<&HeaderName>) -> ClientKey {
+    if let Some(name) = header {
+        let forwarded = parts
+            .headers
+            .get(name)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.rsplit(',').next())
+            .and_then(|last| last.trim().parse::<IpAddr>().ok());
+        if let Some(ip) = forwarded {
+            return ClientKey::from_ip(ip);
+        }
+    }
+    match parts.extensions.get::<ConnectInfo<SocketAddr>>() {
+        Some(ConnectInfo(addr)) => ClientKey::from_ip(addr.ip()),
+        None => ClientKey::Unknown,
+    }
+}
+
+/// A wait, rounded up to whole seconds and never zero, for a `Retry-After` header.
+fn retry_secs(wait: Duration) -> u32 {
+    let secs = wait.as_secs() + u64::from(wait.subsec_nanos() > 0);
+    u32::try_from(secs.max(1)).unwrap_or(u32::MAX)
 }
 
 /// Base64 in, a photo that is really a JPEG, PNG or WebP out. Judged by its first bytes only.

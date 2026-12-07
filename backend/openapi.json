@@ -99,6 +99,26 @@
               }
             }
           },
+          "429": {
+            "description": "This client has started too many engine jobs for now (`rate_limited`). Retry after the number of seconds in `Retry-After`.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                },
+                "description": "Seconds to wait before retrying"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "501": {
             "description": "The operation needs the cloud engine, which isn't available (`cloud_engine_unavailable`).",
             "content": {
@@ -110,7 +130,7 @@
             }
           },
           "503": {
-            "description": "Too many jobs are active (`too_many_jobs`). Retry after the number of seconds in `Retry-After`.",
+            "description": "Too many jobs are active (`too_many_jobs`), or the engine's daily limit is used up (`daily_limit_reached`). Retry after the number of seconds in `Retry-After`.",
             "headers": {
               "Retry-After": {
                 "schema": {
@@ -364,7 +384,9 @@
           "result_not_available",
           "engine_rejected_image",
           "engine_failed",
-          "engine_timed_out"
+          "engine_timed_out",
+          "rate_limited",
+          "daily_limit_reached"
         ]
       },
       "ErrorDetail": {

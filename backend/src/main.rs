@@ -1,3 +1,4 @@
+use std::net::SocketAddr;
 use std::process::ExitCode;
 
 use std::time::Duration;
@@ -46,9 +47,12 @@ async fn main() -> ExitCode {
 
     tracing::info!(addr = %config.addr, origins = ?config.allowed_origins, "pictoe-api listening");
 
-    match axum::serve(listener, app(config))
-        .with_graceful_shutdown(shutdown_signal())
-        .await
+    match axum::serve(
+        listener,
+        app(config).into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown_signal())
+    .await
     {
         Ok(()) => {
             tracing::info!("shut down cleanly");

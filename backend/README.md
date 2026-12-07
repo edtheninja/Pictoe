@@ -54,6 +54,10 @@ PICTOE_ALLOWED_ORIGINS=http://localhost:8080,https://pictoe.example cargo run
 | `PICTOE_MAX_JOBS` | `1000` | Most *active* jobs at once |
 | `PICTOE_JOB_TTL_SECS` | `3600` | How long a finished job stays readable |
 | `PICTOE_JOB_TIMEOUT_SECS` | `60` | How long the cloud engine may spend on one job before it is given up on (`engine_timed_out`) |
+| `PICTOE_RATE_LIMIT_JOBS` | `10` | Engine jobs one client may start per window (`429 rate_limited` after that) |
+| `PICTOE_RATE_LIMIT_WINDOW_SECS` | `3600` | The window for the limit above |
+| `PICTOE_DAILY_JOB_CAP` | `200` | Engine jobs the whole service may start per 24 hours (`503 daily_limit_reached`). Set it to your daily budget divided by the cost of one job |
+| `PICTOE_CLIENT_IP_HEADER` | unset | Header holding the real client address when behind a proxy (e.g. `X-Forwarded-For`). Unset means clients connect directly and the header is ignored, because it could be forged |
 | `PICTOE_MAX_RESULT_BYTES` | `67108864` | Most bytes of finished masks held in memory (at least 1 MiB, the size of one). The oldest finished jobs are forgotten first |
 | `RUST_LOG` | `info` | Log level |
 
@@ -156,13 +160,32 @@ job: it is not stored, not logged (`Debug` prints a size, never bytes) and not e
 The shipped binary has **no engine**, so `segment_subject` is still `501`. The tests drive the
 real router with a scripted stand-in (`tests/support`), which is never part of the service.
 
+## Protection in front of a paid engine (B3, second slice)
+
+There are no accounts yet, so the guards use what exists: the client's network address and a
+count of engine jobs. Only jobs that really use the engine are counted. `noop` is free, and a
+request that is refused for any other reason (no photo, wrong format, too large, over capacity)
+never uses up anyone's allowance.
+
+- **Per client:** `PICTOE_RATE_LIMIT_JOBS` per `PICTOE_RATE_LIMIT_WINDOW_SECS`. IPv6 clients are
+  counted by their /64 so rotating addresses doesn't dodge it. Behind a proxy, set
+  `PICTOE_CLIENT_IP_HEADER`; the *last* address in that header is used (the one your own proxy
+  added), never the first (the client can write that). Addresses are never logged.
+- **Whole service:** `PICTOE_DAILY_JOB_CAP` per 24 hours from the first job. A job that could not
+  start (the service was full) gives its unit back.
+- **Honest limits:** both counters live in memory. They are per instance and start again from
+  zero when the service restarts, and a flood of new addresses can fill the client table (new
+  clients are then refused until entries expire, which is the safe way to fail). They are a first
+  line of defence, **not a billing control**: also set a hard spending limit at the provider.
+
 ## Still to do (see ../ROADMAP.md, Backend track)
 
 - **B1:** done: CI (`fmt`, `clippy`, `test`) and the Dockerfile above. Still undecided: where to host it.
 - **B2:** an OpenAPI spec and generated TypeScript types for the editor, and the decision on how
   cloud results stay non-destructive in the edit model.
 - **B3:** the engine seam is built (see below). Still to do: a real provider adapter with
-  server-side API keys, retry with backoff, rate limits per client and a daily spend cap.
+  server-side API keys and retry with backoff. (Rate limits and a daily cap are built; see
+  above.)
 - **B4:** image upload handling with short retention, consent copy in the editor, and no image
   content in logs.
 - **Auth:** none yet. Decide how anonymous use is protected once calls cost money.

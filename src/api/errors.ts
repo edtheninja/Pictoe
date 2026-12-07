@@ -27,6 +27,10 @@ const MESSAGES = {
     "The cloud engine couldn't use that photo. Your current edits remain safe.",
   engine_failed:
     "The cloud engine ran into a problem. Try again in a moment. Your current edits remain safe.",
+  rate_limited:
+    "You've used a lot of cloud requests. Try again in a little while. Your current edits remain safe.",
+  daily_limit_reached:
+    "The cloud engine has reached its limit for now. Try again later. Your current edits remain safe.",
   engine_timed_out:
     "The cloud engine took too long. Try again in a moment. Your current edits remain safe.",
 } satisfies Record<ApiErrorCode, string>;

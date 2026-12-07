@@ -102,7 +102,7 @@ export interface components {
          *     sends, the OpenAPI spec and the editor's generated TypeScript type all come from it.
          * @enum {string}
          */
-        ErrorCode: "invalid_json" | "payload_too_large" | "invalid_body" | "unknown_operation" | "cloud_engine_unavailable" | "invalid_job_id" | "job_not_found" | "job_already_finished" | "too_many_jobs" | "not_found" | "image_required" | "invalid_image" | "unsupported_image" | "result_not_available" | "engine_rejected_image" | "engine_failed" | "engine_timed_out";
+        ErrorCode: "invalid_json" | "payload_too_large" | "invalid_body" | "unknown_operation" | "cloud_engine_unavailable" | "invalid_job_id" | "job_not_found" | "job_already_finished" | "too_many_jobs" | "not_found" | "image_required" | "invalid_image" | "unsupported_image" | "result_not_available" | "engine_rejected_image" | "engine_failed" | "engine_timed_out" | "rate_limited" | "daily_limit_reached";
         /** @description What went wrong, for the editor to act on and for a person to read. */
         ErrorDetail: {
             code: components["schemas"]["ErrorCode"];
@@ -252,6 +252,17 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description This client has started too many engine jobs for now (`rate_limited`). Retry after the number of seconds in `Retry-After`. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
             /** @description The operation needs the cloud engine, which isn't available (`cloud_engine_unavailable`). */
             501: {
                 headers: {
@@ -261,7 +272,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Too many jobs are active (`too_many_jobs`). Retry after the number of seconds in `Retry-After`. */
+            /** @description Too many jobs are active (`too_many_jobs`), or the engine's daily limit is used up (`daily_limit_reached`). Retry after the number of seconds in `Retry-After`. */
             503: {
                 headers: {
                     /** @description Seconds to wait before retrying */

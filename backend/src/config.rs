@@ -19,6 +19,16 @@ pub struct Config {
     /// Most bytes of finished results (cut-out masks) kept in memory at once. When a new result
     /// would go over, the oldest finished jobs are forgotten first.
     pub max_result_bytes: usize,
+    /// Engine jobs one client may start per `rate_limit_window`.
+    pub rate_limit_jobs: u32,
+    pub rate_limit_window: Duration,
+    /// Engine jobs the whole service may start per day. Set it to (daily budget) / (cost of one
+    /// job). It resets when the service restarts, so also set a hard limit at the provider.
+    pub daily_job_cap: u32,
+    /// Name of a request header that carries the real client address, for when the service sits
+    /// behind a proxy that sets it (e.g. `X-Forwarded-For`, `Fly-Client-IP`). Leave unset when
+    /// clients connect directly: the header is then ignored, because a client could forge it.
+    pub client_ip_header: Option<String>,
 }
 
 impl Default for Config {
@@ -33,6 +43,10 @@ impl Default for Config {
             noop_duration: Duration::from_millis(1500),
             job_timeout: Duration::from_secs(60),
             max_result_bytes: 64 * 1024 * 1024,
+            rate_limit_jobs: 10,
+            rate_limit_window: Duration::from_secs(3600),
+            daily_job_cap: 200,
+            client_ip_header: None,
         }
     }
 }
@@ -42,6 +56,7 @@ pub enum ConfigError {
     InvalidAddr(String),
     InvalidOrigin(String),
     InvalidNumber { key: &'static str, value: String },
+    InvalidHeaderName(String),
 }
 
 impl fmt::Display for ConfigError {
@@ -54,6 +69,9 @@ impl fmt::Display for ConfigError {
             ),
             Self::InvalidNumber { key, value } => {
                 write!(f, "{key} must be a positive whole number, got {value:?}")
+            }
+            Self::InvalidHeaderName(v) => {
+                write!(f, "PICTOE_CLIENT_IP_HEADER must be a header name like X-Forwarded-For, got {v:?}")
             }
         }
     }
@@ -73,6 +91,18 @@ fn number(
             _ => Err(ConfigError::InvalidNumber { key, value: raw }),
         },
     }
+}
+
+fn small_number(
+    lookup: &impl Fn(&str) -> Option<String>,
+    key: &'static str,
+    default: u32,
+) -> Result<u32, ConfigError> {
+    let n = number(lookup, key, u64::from(default))?;
+    u32::try_from(n).map_err(|_| ConfigError::InvalidNumber {
+        key,
+        value: n.to_string(),
+    })
 }
 
 fn valid_origin(origin: &str) -> bool {
@@ -131,6 +161,21 @@ impl Config {
             "PICTOE_MAX_RESULT_BYTES",
             config.max_result_bytes as u64,
         )? as usize;
+        config.rate_limit_jobs =
+            small_number(&lookup, "PICTOE_RATE_LIMIT_JOBS", config.rate_limit_jobs)?;
+        config.rate_limit_window = Duration::from_secs(number(
+            &lookup,
+            "PICTOE_RATE_LIMIT_WINDOW_SECS",
+            config.rate_limit_window.as_secs(),
+        )?);
+        config.daily_job_cap = small_number(&lookup, "PICTOE_DAILY_JOB_CAP", config.daily_job_cap)?;
+        if let Some(raw) = lookup("PICTOE_CLIENT_IP_HEADER") {
+            let name = raw.trim().to_string();
+            if axum::http::HeaderName::from_bytes(name.as_bytes()).is_err() {
+                return Err(ConfigError::InvalidHeaderName(raw));
+            }
+            config.client_ip_header = Some(name);
+        }
         // One mask can be this big, so a smaller budget could never hold even one result.
         if config.max_result_bytes < MIN_RESULT_BYTES {
             return Err(ConfigError::InvalidNumber {
@@ -208,6 +253,51 @@ mod tests {
             Err(ConfigError::InvalidNumber { .. })
         ));
         assert!(from(&[("PICTOE_MAX_RESULT_BYTES", "1048576")]).is_ok());
+    }
+
+    #[test]
+    fn protection_limits_have_defaults_and_can_be_set() {
+        let c = from(&[]).unwrap();
+        assert_eq!(
+            (c.rate_limit_jobs, c.rate_limit_window),
+            (10, Duration::from_secs(3600))
+        );
+        assert_eq!(c.daily_job_cap, 200);
+        assert_eq!(c.client_ip_header, None);
+        let c = from(&[
+            ("PICTOE_RATE_LIMIT_JOBS", "3"),
+            ("PICTOE_RATE_LIMIT_WINDOW_SECS", "60"),
+            ("PICTOE_DAILY_JOB_CAP", "50"),
+            ("PICTOE_CLIENT_IP_HEADER", " X-Forwarded-For "),
+        ])
+        .unwrap();
+        assert_eq!(
+            (c.rate_limit_jobs, c.rate_limit_window),
+            (3, Duration::from_secs(60))
+        );
+        assert_eq!(c.daily_job_cap, 50);
+        assert_eq!(c.client_ip_header.as_deref(), Some("X-Forwarded-For"));
+    }
+
+    #[test]
+    fn bad_protection_settings_are_refused() {
+        for key in ["PICTOE_RATE_LIMIT_JOBS", "PICTOE_DAILY_JOB_CAP"] {
+            for bad in ["0", "-1", "lots", "99999999999"] {
+                assert!(
+                    matches!(from(&[(key, bad)]), Err(ConfigError::InvalidNumber { .. })),
+                    "{key}={bad}"
+                );
+            }
+        }
+        for bad in ["", "bad header", "x:y", "é"] {
+            assert!(
+                matches!(
+                    from(&[("PICTOE_CLIENT_IP_HEADER", bad)]),
+                    Err(ConfigError::InvalidHeaderName(_))
+                ),
+                "{bad:?}"
+            );
+        }
     }
 
     #[test]

@@ -41,7 +41,9 @@ fn all_error_codes() -> Vec<ErrorCode> {
         | ResultNotAvailable
         | EngineRejectedImage
         | EngineFailed
-        | EngineTimedOut => (),
+        | EngineTimedOut
+        | RateLimited
+        | DailyLimitReached => (),
     };
     vec![
         InvalidJson,
@@ -61,6 +63,8 @@ fn all_error_codes() -> Vec<ErrorCode> {
         EngineRejectedImage,
         EngineFailed,
         EngineTimedOut,
+        RateLimited,
+        DailyLimitReached,
     ]
 }
 
@@ -332,6 +336,7 @@ async fn the_service_behaves_as_the_spec_says() {
         Config {
             max_body_bytes: 256,
             noop_duration: Duration::from_millis(200),
+            rate_limit_jobs: 2,
             ..Config::default()
         },
         Some(engine),
@@ -417,6 +422,29 @@ async fn the_service_behaves_as_the_spec_says() {
         )
         .await;
     }
+
+    // One engine job is already counted against this client's limit of 2: one more is fine, the next is over.
+    check(
+        &router,
+        &spec,
+        &mut seen,
+        Method::POST,
+        "/jobs",
+        "/jobs",
+        &segment,
+    )
+    .await;
+    let (status, _) = check(
+        &router,
+        &spec,
+        &mut seen,
+        Method::POST,
+        "/jobs",
+        "/jobs",
+        &segment,
+    )
+    .await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
 
     // Everything documented was observed, except the timeout.
     let mut missing = Vec::new();

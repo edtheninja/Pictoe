@@ -28,6 +28,8 @@ pub enum ErrorCode {
     EngineRejectedImage,
     EngineFailed,
     EngineTimedOut,
+    RateLimited,
+    DailyLimitReached,
 }
 
 impl ErrorCode {
@@ -51,6 +53,8 @@ impl ErrorCode {
             Self::EngineRejectedImage => "engine_rejected_image",
             Self::EngineFailed => "engine_failed",
             Self::EngineTimedOut => "engine_timed_out",
+            Self::RateLimited => "rate_limited",
+            Self::DailyLimitReached => "daily_limit_reached",
         }
     }
 }
@@ -165,6 +169,28 @@ impl ApiError {
             "The cloud engine is busy. Try again in a moment. Your current edits remain safe.",
         );
         e.retry_after_secs = Some(5);
+        e
+    }
+
+    /// This client has used its share of engine jobs for now.
+    pub fn rate_limited(retry_after_secs: u32) -> Self {
+        let mut e = Self::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            ErrorCode::RateLimited,
+            "You've used a lot of cloud requests. Try again in a little while. Your current edits remain safe.",
+        );
+        e.retry_after_secs = Some(retry_after_secs);
+        e
+    }
+
+    /// The whole service has used its engine budget for the day.
+    pub fn daily_limit_reached(retry_after_secs: u32) -> Self {
+        let mut e = Self::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            ErrorCode::DailyLimitReached,
+            "The cloud engine has reached its limit for now. Try again later. Your current edits remain safe.",
+        );
+        e.retry_after_secs = Some(retry_after_secs);
         e
     }
 
