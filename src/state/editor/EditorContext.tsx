@@ -15,8 +15,10 @@ import {
   type CropRect,
   type EditState,
   type LocalAdjustments,
+  type MaskOrigin,
   type MaskShape,
   type MaskStroke,
+  type RasterMask,
   type ProcessingState,
   type SourceImage,
   type ToolId,
@@ -83,6 +85,8 @@ type EditorApi = {
   /** Local (masked) areas — outside undo/redo; deleting a layer is how you "undo" it. */
   /** No shape adds a brush area; a shape adds a linear or radial gradient area. */
   addMaskLayer: (shape?: MaskShape) => void;
+  /** Adds a cut-out from a cloud job as a new area. It never changes the picture or any edit. */
+  addCloudMaskLayer: (raster: RasterMask, origin: MaskOrigin) => void;
   duplicateMaskLayer: (id: string) => void;
   renameMaskLayer: (id: string, name: string) => void;
   setMaskLayerInverted: (id: string, inverted: boolean) => void;
@@ -275,6 +279,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
       setShowOriginal: (value) => dispatch({ type: "setShowOriginal", value }),
       addMaskLayer: (shape) =>
         dispatch(shape ? { type: "addMaskLayer", shape } : { type: "addMaskLayer" }),
+      addCloudMaskLayer: (raster, origin) => dispatch({ type: "addMaskLayer", raster, origin }),
       duplicateMaskLayer: (id) => dispatch({ type: "duplicateMaskLayer", id }),
       renameMaskLayer: (id, name) => dispatch({ type: "renameMaskLayer", id, name }),
       setMaskLayerInverted: (id, inverted) =>
