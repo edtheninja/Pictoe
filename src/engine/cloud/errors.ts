@@ -7,7 +7,7 @@ import { apiErrorMessage, type ApiErrorCode } from "@/api";
  * an answer that isn't what the contract promises, or the person cancelling).
  */
 export type CloudErrorCode =
-  ApiErrorCode | "network" | "timed_out" | "aborted" | "unexpected_response";
+  ApiErrorCode | "network" | "timed_out" | "aborted" | "prepare_failed" | "unexpected_response";
 
 const REASSURANCE = /current edits remain safe/;
 const REASSURANCE_SENTENCE = "Your current edits remain safe.";
@@ -18,6 +18,7 @@ const LOCAL_MESSAGES = {
   timed_out:
     "The cloud engine took too long. Try again in a moment. Your current edits remain safe.",
   aborted: "Cancelled. Your current edits remain safe.",
+  prepare_failed: "Pictoe couldn't prepare this photo to send. Your current edits remain safe.",
   unexpected_response:
     "The cloud engine sent something Pictoe couldn't understand. Try again later. Your current edits remain safe.",
 } as const;

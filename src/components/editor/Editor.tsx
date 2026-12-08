@@ -4,12 +4,15 @@ import { AdjustmentPanel } from "@/components/editor/AdjustmentPanel";
 import { EditorHeader } from "@/components/editor/EditorHeader";
 import { ImportScreen } from "@/components/editor/ImportScreen";
 import { ToolDock } from "@/components/editor/ToolDock";
+import { CloudCutoutProvider } from "@/features/cloud/CloudCutoutContext";
 import { useKeyboardShortcuts } from "@/hooks/useKeyboardShortcuts";
 
 export function Editor() {
   return (
     <EditorProvider>
-      <EditorShell />
+      <CloudCutoutProvider>
+        <EditorShell />
+      </CloudCutoutProvider>
     </EditorProvider>
   );
 }

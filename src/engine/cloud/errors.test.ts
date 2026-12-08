@@ -7,7 +7,14 @@ const specCodes: string[] = spec.components.schemas.ErrorCode.enum;
 
 describe("CloudError", () => {
   it("has plain-language copy for every local failure and every code the service can send", () => {
-    for (const code of [...specCodes, "network", "timed_out", "aborted", "unexpected_response"]) {
+    for (const code of [
+      ...specCodes,
+      "network",
+      "timed_out",
+      "aborted",
+      "prepare_failed",
+      "unexpected_response",
+    ]) {
       const message = new CloudError(code).message;
       expect(message.length, code).toBeGreaterThan(10);
       expect(message, code).not.toMatch(/_|\b[45]\d\d\b/); // no raw codes or status numbers
@@ -35,7 +42,14 @@ describe("CloudError", () => {
   });
 
   it("gives each kind of failure its own message (a timeout is a timeout wherever it happens)", () => {
-    const all = [...specCodes, "network", "timed_out", "aborted", "unexpected_response"];
+    const all = [
+      ...specCodes,
+      "network",
+      "timed_out",
+      "aborted",
+      "prepare_failed",
+      "unexpected_response",
+    ];
     const byMessage = new Map<string, string[]>();
     for (const code of all) {
       const message = new CloudError(code).message;

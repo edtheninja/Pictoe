@@ -17,6 +17,7 @@ import { useEditor } from "@/state/editor/EditorContext";
 import { defaultShape } from "@/engine/image/maskShapes";
 import { frameOf } from "@/engine/image/maskSpace";
 import { LOCAL_ADJUSTMENT_DEFS } from "@/types/editor";
+import { CloudSubject } from "@/features/cloud/CloudSubject";
 import { MaskThumbnail } from "./MaskThumbnail";
 import { createKeyBurst, type KeyBurst } from "./keyBurst";
 
@@ -148,6 +149,8 @@ export function MaskPanel() {
           </label>
         </div>
       )}
+
+      <CloudSubject />
 
       {activeId && !activeShape && !activeBitmap && (
         <div className="flex rounded-md border border-border bg-surface-elevated/40 p-1">
