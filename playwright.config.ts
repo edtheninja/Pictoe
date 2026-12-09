@@ -14,6 +14,16 @@ import { defineConfig, devices } from "@playwright/test";
 const devicesMode = !!process.env["PW_DEVICES"];
 const deviceTests = /devices\/.*\.spec\.ts$/;
 
+/**
+ * The cloud tests need an app built with a cloud gateway address (VITE_PICTOE_API_URL), and every
+ * other test needs one without it, so the cloud tests get their own dev server on another port.
+ * The address points at nothing real: the tests answer every request to it themselves
+ * (e2e/cloud/), so no test ever reaches a real service.
+ */
+const cloudTests = /cloud\/.*\.spec\.ts$/;
+const CLOUD_API = "http://127.0.0.1:8787";
+const CLOUD_APP = "http://127.0.0.1:8081";
+
 export default defineConfig({
   testDir: "e2e",
   timeout: 60_000,
@@ -44,12 +54,28 @@ export default defineConfig({
           testMatch: deviceTests,
         },
       ]
-    : [{ name: "chromium", testIgnore: deviceTests }],
-  webServer: {
-    // npm runs package scripts everywhere (laptops and CI), whichever tool installed the packages.
-    command: "npm run dev -- --host 127.0.0.1",
-    url: "http://127.0.0.1:8080",
-    reuseExistingServer: !process.env["CI"],
-    timeout: 120_000,
-  },
+    : [
+        { name: "chromium", testIgnore: [deviceTests, cloudTests] },
+        { name: "cloud", testMatch: cloudTests, use: { baseURL: CLOUD_APP } },
+      ],
+  webServer: [
+    {
+      // npm runs package scripts everywhere (laptops and CI), whichever tool installed the packages.
+      command: "npm run dev -- --host 127.0.0.1",
+      url: "http://127.0.0.1:8080",
+      reuseExistingServer: !process.env["CI"],
+      timeout: 120_000,
+    },
+    ...(devicesMode
+      ? []
+      : [
+          {
+            command: "npm run dev -- --host 127.0.0.1 --port 8081 --strictPort --bypass-lock",
+            url: CLOUD_APP,
+            env: { VITE_PICTOE_API_URL: CLOUD_API },
+            reuseExistingServer: !process.env["CI"],
+            timeout: 120_000,
+          },
+        ]),
+  ],
 });
