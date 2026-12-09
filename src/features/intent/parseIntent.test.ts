@@ -46,6 +46,28 @@ describe("parseIntent", () => {
     expect(parseIntent("replace the sky").cloudOnly?.label).toBe("Sky & background replacement");
   });
 
+  it("recognises the ways people ask for the subject to be selected", () => {
+    for (const text of [
+      "select the subject",
+      "Select subject",
+      "cut out the person",
+      "cutout my subject",
+      "isolate the main subject",
+      "mask the subject",
+    ]) {
+      const result = parseIntent(text);
+      expect(result.cloudOnly?.operation, text).toBe("segment_subject");
+      expect(result.cloudOnly?.label, text).toBe("Select subject");
+      expect(result.suggestions, text).toEqual([]);
+    }
+  });
+
+  it('keeps "make the subject stand out" a local edit, not a cloud request', () => {
+    const result = parseIntent("make the subject stand out");
+    expect(result.cloudOnly).toBeNull();
+    expect(result.suggestions.length).toBeGreaterThan(0);
+  });
+
   it("returns no suggestions for unrecognised input", () => {
     expect(parseIntent("xyzzy")).toEqual({ suggestions: [], cloudOnly: null });
   });

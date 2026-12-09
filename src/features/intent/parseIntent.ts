@@ -1,6 +1,9 @@
 import type { ApiOperation } from "@/api";
 import type { AdjustmentKey, ImageAnalysis } from "@/types/editor";
 
+/** A request that needs the cloud: what to call it, what to tell the person, and what to ask for. */
+export type CloudIntent = { label: string; description: string; operation: ApiOperation };
+
 export type IntentSuggestion = {
   label: string;
   description: string;
@@ -161,9 +164,9 @@ const CLOUD_RULES: {
     description: "Replacement needs Pictoe's cloud engine.",
   },
   {
-    match: /(cut out|isolate|mask)\s+(the\s+)?(subject|person)/i,
+    match: /(cut\s*out|isolate|mask|select|outline)\s+(the\s+|my\s+)?(main\s+)?(subject|person)/i,
     operation: "segment_subject",
-    label: "Subject isolation",
+    label: "Select subject",
     description: "Segmentation needs Pictoe's cloud engine.",
   },
 ];
@@ -179,7 +182,7 @@ export function parseIntent(
   analysis: ImageAnalysis | null = null,
 ): {
   suggestions: IntentSuggestion[];
-  cloudOnly: { label: string; description: string; operation: ApiOperation } | null;
+  cloudOnly: CloudIntent | null;
 } {
   const text = input.trim();
   if (!text) return { suggestions: [], cloudOnly: null };

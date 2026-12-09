@@ -1,6 +1,14 @@
 import { Sparkles, WifiOff } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { parseIntent, analysisSuggestion, type IntentSuggestion } from "./parseIntent";
+import {
+  parseIntent,
+  analysisSuggestion,
+  type CloudIntent,
+  type IntentSuggestion,
+} from "./parseIntent";
+import { routeCloudIntent } from "./cloudRoute";
+import { CloudSubject } from "@/features/cloud/CloudSubject";
+import { useCloudCutout } from "@/features/cloud/CloudCutoutContext";
 import { useEditor } from "@/state/editor/EditorContext";
 import type { AdjustmentKey } from "@/types/editor";
 
@@ -11,7 +19,12 @@ export function IntentBar() {
     useEditor();
   const [value, setValue] = useState("");
   const [suggestions, setSuggestions] = useState<IntentSuggestion[] | null>(null);
-  const [cloudOnly, setCloudOnly] = useState<{ label: string; description: string } | null>(null);
+  const [cloudOnly, setCloudOnly] = useState<CloudIntent | null>(null);
+  const cloud = useCloudCutout();
+  const route = cloudOnly ? routeCloudIntent(cloudOnly.operation, cloud.availability) : null;
+  // Cut-outs that came from the cloud, to notice when the one asked for here arrives.
+  const cloudAreas = state.maskLayers.filter((l) => l.origin?.kind === "cloud");
+  const cloudAreasAtRequest = useRef(cloudAreas.length);
   const [previewing, setPreviewing] = useState<string | null>(null);
   const isPreviewingRef = useRef(false);
   isPreviewingRef.current = previewing !== null;
@@ -42,6 +55,7 @@ export function IntentBar() {
     const result = parseIntent(text, state.analysis);
     setSuggestions(result.suggestions);
     setCloudOnly(result.cloudOnly);
+    cloudAreasAtRequest.current = cloudAreas.length;
   };
 
   const togglePreview = (s: IntentSuggestion) => {
@@ -123,7 +137,40 @@ export function IntentBar() {
         </div>
       )}
 
-      {cloudOnly && (
+      {cloudOnly && route === "run" && (
+        <div className="mt-sm flex flex-col gap-sm rounded-md border border-border bg-surface-elevated px-md py-sm">
+          <div className="flex items-start gap-sm">
+            <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
+            <div>
+              <p className="text-[13px] text-text-primary">{cloudOnly.label}</p>
+              <p className="text-[12px] leading-relaxed text-text-muted">
+                This runs online. Pictoe sends a reduced copy of your photo to its cloud service,
+                and only after you agree. The result is added as a new area you can adjust or
+                delete.
+              </p>
+            </div>
+          </div>
+          <CloudSubject />
+          {cloudAreas.length > cloudAreasAtRequest.current && (
+            <p role="status" className="text-[12px] text-accent">
+              Done. The subject is now an area called {cloudAreas[cloudAreas.length - 1]!.name} in
+              Local, where you can adjust or delete it.
+            </p>
+          )}
+        </div>
+      )}
+
+      {cloudOnly && route === "offline" && (
+        <div className="mt-sm flex items-start gap-sm rounded-md border border-border bg-surface-elevated px-md py-sm">
+          <WifiOff className="mt-0.5 h-4 w-4 shrink-0 text-text-muted" aria-hidden="true" />
+          <p className="text-[13px] text-text-secondary">
+            <span className="text-text-primary">{cloudOnly.label}</span> needs an internet
+            connection. Everything else works as usual.
+          </p>
+        </div>
+      )}
+
+      {cloudOnly && route === "unavailable" && (
         <div className="mt-sm flex items-start gap-sm rounded-md border border-border bg-surface-elevated px-md py-sm">
           <WifiOff className="mt-0.5 h-4 w-4 shrink-0 text-text-muted" aria-hidden="true" />
           <p className="text-[13px] text-text-secondary">
@@ -133,7 +180,7 @@ export function IntentBar() {
         </div>
       )}
 
-      {suggestions && suggestions.length === 0 && (
+      {suggestions && suggestions.length === 0 && !cloudOnly && (
         <p className="mt-sm text-[13px] text-text-muted">
           Pictoe didn't recognise that yet. Try words like brighter, warmer, dramatic or sharper.
         </p>
