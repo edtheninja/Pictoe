@@ -70,7 +70,12 @@ export default defineConfig({
       ? []
       : [
           {
-            command: "npm run dev -- --host 127.0.0.1 --port 8081 --strictPort --bypass-lock",
+            // Newer Vite versions refuse a second dev server for the same project unless told otherwise
+            // (--bypass-lock); older ones don't know that flag and reject it. So pass it only when
+            // this Vite has it.
+            command:
+              "FLAG=$(npx vite dev --help 2>&1 | grep -o -e '--bypass-lock' | head -n 1); " +
+              "npm run dev -- --host 127.0.0.1 --port 8081 --strictPort $FLAG",
             url: CLOUD_APP,
             env: { VITE_PICTOE_API_URL: CLOUD_API },
             reuseExistingServer: !process.env["CI"],
