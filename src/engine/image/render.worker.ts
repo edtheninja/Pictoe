@@ -12,8 +12,14 @@ const scope = self as unknown as Worker;
 const handle = createRenderHandler({
   post: (message, transfer) => scope.postMessage(message, transfer),
   createTarget: () => new OffscreenCanvas(1, 1),
-  render: (source, width, height, edit, target, maxDimension, maskLayers) =>
-    renderImage(source, width, height, edit, target, maxDimension, maskLayers),
+  render: (source, width, height, edit, target, maxDimension, maskLayers, cacheMasks) =>
+    renderImage(source, width, height, edit, target, maxDimension, maskLayers, cacheMasks),
+  createExportTarget: () => new OffscreenCanvas(1, 1),
+  encode: (target, format, quality) => target.convertToBlob({ type: format, quality }),
+  release: (target) => {
+    target.width = 0; // pixel memory back before any smaller retry
+    target.height = 0;
+  },
 });
 
 scope.onmessage = (event: MessageEvent<ToWorker>) => handle(event.data);

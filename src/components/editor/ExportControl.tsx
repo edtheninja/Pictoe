@@ -3,6 +3,7 @@ import { Download } from "lucide-react";
 import * as Popover from "@radix-ui/react-popover";
 import { useEditor } from "@/state/editor/EditorContext";
 import { exportImageSafely, outputSize } from "@/engine/image/render";
+import { getRenderClient } from "@/engine/image/renderClient";
 import { describeScaledExport } from "@/engine/image/exportFallback";
 import {
   DEFAULT_TEMPLATE,
@@ -224,6 +225,9 @@ export function ExportControl() {
         quality,
         state.maskLayers,
         sizeSetting,
+        // Render and encode in the Worker, so a large export doesn't freeze the page. Null (no
+        // Worker in this browser) means the same work happens here, as before.
+        getRenderClient(),
       );
       const { blob: encoded } = result;
       // Name the file after what the browser actually produced, not just what was asked for.

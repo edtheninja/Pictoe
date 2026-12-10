@@ -15,15 +15,45 @@ const bitmap = (w = 10, h = 10) =>
 function setup() {
   const posted: { message: FromWorker; transfer: Transferable[] }[] = [];
   const out = bitmap(320, 200);
-  const target = { transferToImageBitmap: vi.fn(() => out) };
+  const target = { transferToImageBitmap: vi.fn(() => out), width: 320, height: 200 };
   const createTarget = vi.fn(() => target);
   const render = vi.fn();
+  // Each export gets its own canvas, like the real Worker, so a test can see it released.
+  const exportTargets: {
+    transferToImageBitmap: () => ImageBitmap;
+    width: number;
+    height: number;
+  }[] = [];
+  const createExportTarget = vi.fn(() => {
+    const canvas = { transferToImageBitmap: () => out, width: 1, height: 1 };
+    exportTargets.push(canvas);
+    return canvas;
+  });
+  const encode = vi.fn(async (): Promise<Blob | null> => new Blob(["x"], { type: "image/png" }));
+  const release = vi.fn((canvas: { width: number; height: number }) => {
+    canvas.width = 0;
+    canvas.height = 0;
+  });
   const handle = createRenderHandler({
     post: (message, transfer) => posted.push({ message, transfer }),
     createTarget,
     render,
+    createExportTarget,
+    encode,
+    release,
   });
-  return { handle, posted, out, target, createTarget, render };
+  return {
+    handle,
+    posted,
+    out,
+    target,
+    createTarget,
+    render,
+    createExportTarget,
+    exportTargets,
+    encode,
+    release,
+  };
 }
 
 const heal = (n: number) =>
@@ -199,5 +229,117 @@ describe("render handler", () => {
     expect(first).toEqual(gradient);
     expect(second!.strokes).toHaveLength(2);
     expect("shape" in second!).toBe(false);
+  });
+
+  describe("export", () => {
+    const ask = (
+      h: ReturnType<typeof setup>["handle"],
+      requestId: number,
+      patch: Partial<{
+        sourceId: number;
+        maxDimension: number;
+        format: string;
+        quality: number;
+      }> = {},
+    ) =>
+      h({
+        type: "export",
+        requestId,
+        sourceId: patch.sourceId ?? 1,
+        edit: structuredClone(editWith()),
+        maxDimension: patch.maxDimension ?? 6000,
+        maskLayers: undefined,
+        format: patch.format ?? "image/png",
+        quality: patch.quality ?? 0.92,
+      });
+    const withSource = () => {
+      const t = setup();
+      t.handle({
+        type: "setSource",
+        sourceId: 1,
+        bitmap: bitmap(6000, 4000),
+        width: 6000,
+        height: 4000,
+      });
+      t.render.mockImplementation((_s, _w, _h, _e, canvas: { width: number; height: number }) => {
+        canvas.width = 6000;
+        canvas.height = 4000;
+      });
+      return t;
+    };
+
+    it("renders at the size asked, encodes, and reports the size it drew", async () => {
+      const t = withSource();
+      await ask(t.handle, 9, { maxDimension: 6000, format: "image/jpeg", quality: 0.8 });
+      expect(t.render.mock.calls[0]![5]).toBe(6000); // maxDimension
+      expect(t.encode).toHaveBeenCalledWith(t.exportTargets[0], "image/jpeg", 0.8);
+      const reply = t.posted.at(-1)!.message;
+      expect(reply).toMatchObject({ type: "exported", requestId: 9, width: 6000, height: 4000 });
+      expect((reply as { blob: Blob }).blob.size).toBeGreaterThan(0);
+    });
+
+    it("never lets an export use, or leave behind, the preview's caches", async () => {
+      const t = withSource();
+      await ask(t.handle, 1);
+      expect(t.render.mock.calls[0]![7]).toBe(false); // cacheMasks
+    });
+
+    it("uses its own canvas, leaves the preview canvas alone, and frees the export canvas", async () => {
+      const t = withSource();
+      await ask(t.handle, 1);
+      expect(t.createTarget).not.toHaveBeenCalled();
+      expect(t.createExportTarget).toHaveBeenCalledTimes(1);
+      expect(t.release).toHaveBeenCalledTimes(1);
+      expect(t.exportTargets[0]).toMatchObject({ width: 0, height: 0 });
+      await ask(t.handle, 2); // a smaller retry gets a fresh canvas, not the freed one
+      expect(t.createExportTarget).toHaveBeenCalledTimes(2);
+      expect(t.exportTargets[1]).not.toBe(t.exportTargets[0]);
+    });
+
+    it("answers with a null file when the browser can't encode, so the caller steps down", async () => {
+      const t = withSource();
+      t.encode.mockResolvedValueOnce(null);
+      await ask(t.handle, 3);
+      expect(t.posted.at(-1)!.message).toMatchObject({
+        type: "exported",
+        requestId: 3,
+        blob: null,
+      });
+      expect(t.release).toHaveBeenCalledTimes(1);
+    });
+
+    it("reports a failure (out of memory, a canvas limit), frees the canvas and keeps working", async () => {
+      const t = withSource();
+      t.render.mockImplementationOnce(() => {
+        throw new Error("out of memory");
+      });
+      await ask(t.handle, 4);
+      expect(t.posted.at(-1)!.message).toEqual({
+        type: "error",
+        requestId: 4,
+        message: "out of memory",
+      });
+      expect(t.release).toHaveBeenCalledTimes(1);
+      t.encode.mockRejectedValueOnce(new Error("encode failed"));
+      await ask(t.handle, 5);
+      expect(t.posted.at(-1)!.message).toMatchObject({ type: "error", requestId: 5 });
+      expect(t.release).toHaveBeenCalledTimes(2);
+      await ask(t.handle, 6); // and a later export still works
+      expect(t.posted.at(-1)!.message).toMatchObject({ type: "exported", requestId: 6 });
+      send(t.handle, 7, editWith()); // as does the preview
+      expect(t.posted.at(-1)!.message).toMatchObject({ type: "rendered", requestId: 7 });
+    });
+
+    it("refuses an export for an image it doesn't hold, without drawing anything", async () => {
+      const t = withSource();
+      await ask(t.handle, 8, { sourceId: 99 });
+      expect(t.posted.at(-1)!.message).toEqual({
+        type: "error",
+        requestId: 8,
+        message: "unknown-source",
+      });
+      expect(t.createExportTarget).not.toHaveBeenCalled();
+      expect(t.render).not.toHaveBeenCalled();
+    });
   });
 });

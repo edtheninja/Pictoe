@@ -8,7 +8,11 @@ import { internStrokes } from "./strokeInterning";
  * injected, and render.worker.ts wires in the real ones.
  */
 
-type RenderTargetLike = { transferToImageBitmap(): ImageBitmap };
+type RenderTargetLike = {
+  transferToImageBitmap(): ImageBitmap;
+  width: number;
+  height: number;
+};
 
 export type RenderHandlerDeps<T extends RenderTargetLike> = {
   post: (message: FromWorker, transfer: Transferable[]) => void;
@@ -21,7 +25,14 @@ export type RenderHandlerDeps<T extends RenderTargetLike> = {
     target: T,
     maxDimension: number,
     maskLayers: MaskLayer[] | undefined,
+    cacheMasks?: boolean,
   ) => void;
+  /** A fresh canvas for one export, so a full-size image never stays in memory afterwards. */
+  createExportTarget: () => T;
+  /** Encodes what was drawn; null when the browser can't. May throw (out of memory). */
+  encode: (target: T, format: string, quality: number) => Promise<Blob | null>;
+  /** Gives a canvas's pixel memory back (an export is large, and a smaller retry may follow). */
+  release: (target: T) => void;
 };
 
 type Source = { id: number; bitmap: ImageBitmap; width: number; height: number };
@@ -64,7 +75,47 @@ export function createRenderHandler<T extends RenderTargetLike>(deps: RenderHand
     return { edit: { ...edit, healStrokes }, maskLayers };
   }
 
-  return function handle(message: ToWorker): void {
+  /** Renders and encodes one export. Always answers, so the caller is never left waiting. */
+  async function runExport(message: Extract<ToWorker, { type: "export" }>): Promise<void> {
+    const current = source;
+    if (!current || current.id !== message.sourceId) {
+      deps.post({ type: "error", requestId: message.requestId, message: "unknown-source" }, []);
+      return;
+    }
+    let canvas: T | null = null;
+    try {
+      canvas = deps.createExportTarget();
+      // An export is not the preview: it must not leave a full-size mask in the preview's cache.
+      const prepared = prepare(message.edit, message.maskLayers);
+      deps.render(
+        current.bitmap,
+        current.width,
+        current.height,
+        prepared.edit,
+        canvas,
+        message.maxDimension,
+        prepared.maskLayers,
+        false,
+      );
+      const width = canvas.width;
+      const height = canvas.height;
+      const blob = await deps.encode(canvas, message.format, message.quality);
+      deps.post({ type: "exported", requestId: message.requestId, blob, width, height }, []);
+    } catch (error) {
+      deps.post(
+        {
+          type: "error",
+          requestId: message.requestId,
+          message: error instanceof Error ? error.message : "export-failed",
+        },
+        [],
+      );
+    } finally {
+      if (canvas) deps.release(canvas);
+    }
+  }
+
+  return function handle(message: ToWorker): void | Promise<void> {
     switch (message.type) {
       case "setSource": {
         dropSource();
@@ -120,6 +171,8 @@ export function createRenderHandler<T extends RenderTargetLike>(deps: RenderHand
         }
         return;
       }
+      case "export":
+        return runExport(message);
     }
   };
 }

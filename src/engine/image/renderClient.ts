@@ -29,6 +29,17 @@ export type RenderCallbacks = {
   unavailable: () => void;
 };
 
+export type ExportBlobRequest = {
+  edit: EditState;
+  maskLayers: MaskLayer[] | undefined;
+  format: string;
+  quality: number;
+  maxDimension: number;
+};
+
+/** What a Worker export gives back. A null blob means "too big for this browser: try smaller". */
+export type ExportBlobResult = { blob: Blob | null; width: number; height: number };
+
 export type WorkerLike = {
   postMessage(message: ToWorker, transfer?: Transferable[]): void;
   terminate(): void;
@@ -55,6 +66,8 @@ export class RenderClient {
   private latest: Pending | null = null;
   private inFlight: InFlight | null = null;
   private nextRequestId = 1;
+  /** Exports waiting for the Worker, by request id. They never share the preview's queue. */
+  private readonly exports = new Map<number, (result: ExportBlobResult | "unavailable") => void>();
   private readonly now: () => number;
 
   constructor(private readonly deps: ClientDeps) {
@@ -117,6 +130,44 @@ export class RenderClient {
     this.pump();
   }
 
+  /**
+   * Renders and encodes an export in the Worker, from the image it already holds.
+   *
+   * Resolves "unavailable" when the Worker can't take it (not usable, the image isn't loaded there
+   * yet or is a different one, the request can't be sent), and the caller renders on the main
+   * thread instead. Exports don't take part in "latest wins": every export asked for is run, and
+   * the Worker does them in order, so a preview asked for meanwhile is drawn once the export is
+   * done, and the page itself never waits.
+   */
+  exportBlob(
+    source: ImageBitmapSource,
+    request: ExportBlobRequest,
+  ): Promise<ExportBlobResult | "unavailable"> {
+    if (!this.usable() || !this.sourceReady || this.element !== source) {
+      return Promise.resolve("unavailable");
+    }
+    const requestId = this.nextRequestId++;
+    const startedAt = this.now();
+    return new Promise((resolve) => {
+      this.exports.set(requestId, (result) => {
+        if (result !== "unavailable") recordTime("worker export", this.now() - startedAt);
+        resolve(result);
+      });
+      try {
+        this.worker!.postMessage({
+          type: "export",
+          requestId,
+          sourceId: this.sourceId,
+          ...request,
+        });
+      } catch {
+        // The request itself couldn't be sent (not cloneable); the Worker is fine.
+        this.exports.delete(requestId);
+        resolve("unavailable");
+      }
+    });
+  }
+
   private pump(): void {
     if (this.inFlight || !this.sourceReady || !this.latest || !this.usable()) return;
     const pending = this.latest;
@@ -139,6 +190,23 @@ export class RenderClient {
   }
 
   private handleMessage(message: FromWorker): void {
+    const waitingExport = this.exports.get(message.requestId);
+    if (waitingExport) {
+      this.exports.delete(message.requestId);
+      if (message.type === "exported") {
+        waitingExport({ blob: message.blob, width: message.width, height: message.height });
+      } else if (message.type === "error") {
+        // The image isn't the Worker's any more: not something a smaller size would fix. Anything
+        // else (out of memory, a canvas limit) is exactly what the caller steps down for.
+        waitingExport(
+          message.message === "unknown-source"
+            ? "unavailable"
+            : { blob: null, width: 0, height: 0 },
+        );
+      }
+      return;
+    }
+    if (message.type === "exported") return; // an export nobody is waiting for any more
     const flight = this.inFlight;
     if (!flight || message.requestId !== flight.requestId) {
       if (message.type === "rendered") message.bitmap.close();
@@ -168,6 +236,8 @@ export class RenderClient {
     const waiting = [this.inFlight, this.latest];
     this.inFlight = null;
     this.latest = null;
+    const exporting = [...this.exports.values()];
+    this.exports.clear();
     try {
       this.worker?.terminate();
     } catch {
@@ -175,6 +245,7 @@ export class RenderClient {
     }
     this.worker = null;
     for (const pending of waiting) pending?.callbacks.unavailable();
+    for (const resolve of exporting) resolve("unavailable");
   }
 }
 

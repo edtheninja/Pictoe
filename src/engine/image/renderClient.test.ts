@@ -229,4 +229,118 @@ describe("RenderClient", () => {
     expect(sources).toHaveLength(1);
     expect(sources[0]).toMatchObject({ width: 20, height: 20 });
   });
+
+  describe("exportBlob", () => {
+    const exportRequest = (maxDimension = 6000) => ({
+      edit: DEFAULT_EDIT_STATE,
+      maskLayers: undefined,
+      format: "image/png",
+      quality: 0.92,
+      maxDimension,
+    });
+    const exports = (w: FakeWorker) =>
+      w.posted.map((p) => p.message).filter((m) => m.type === "export");
+    const ready = async () => {
+      const t = setup();
+      const source = img();
+      t.client.useSource(source, 6000, 4000);
+      await flush();
+      return { ...t, source };
+    };
+
+    it("asks the Worker to render and encode, and hands back the file", async () => {
+      const { client, worker, source } = await ready();
+      const pending = client.exportBlob(source, exportRequest(4500));
+      expect(exports(worker)[0]).toMatchObject({
+        type: "export",
+        sourceId: 1,
+        maxDimension: 4500,
+        format: "image/png",
+        quality: 0.92,
+      });
+      const blob = new Blob(["file"]);
+      worker.reply({
+        type: "exported",
+        requestId: exports(worker)[0]!.requestId,
+        blob,
+        width: 4500,
+        height: 3000,
+      });
+      await expect(pending).resolves.toEqual({ blob, width: 4500, height: 3000 });
+    });
+
+    it("is unavailable, and sends nothing, unless the Worker holds this very image", async () => {
+      const { client, worker, source } = await ready();
+      await expect(client.exportBlob(img(), exportRequest())).resolves.toBe("unavailable");
+      expect(exports(worker)).toHaveLength(0);
+
+      const fresh = setup();
+      fresh.client.useSource(source, 1, 1); // the bitmap is still being made
+      await expect(fresh.client.exportBlob(source, exportRequest())).resolves.toBe("unavailable");
+      expect(exports(fresh.worker)).toHaveLength(0);
+    });
+
+    it("turns a Worker failure into a null file, so the caller steps down to a smaller size", async () => {
+      const { client, worker, source } = await ready();
+      const pending = client.exportBlob(source, exportRequest());
+      worker.reply({
+        type: "error",
+        requestId: exports(worker)[0]!.requestId,
+        message: "out of memory",
+      });
+      await expect(pending).resolves.toEqual({ blob: null, width: 0, height: 0 });
+    });
+
+    it("is unavailable when the Worker no longer holds the image", async () => {
+      const { client, worker, source } = await ready();
+      const pending = client.exportBlob(source, exportRequest());
+      worker.reply({
+        type: "error",
+        requestId: exports(worker)[0]!.requestId,
+        message: "unknown-source",
+      });
+      await expect(pending).resolves.toBe("unavailable");
+    });
+
+    it("does not mix with previews: each answer goes to whoever asked for it", async () => {
+      const { client, worker, source } = await ready();
+      const cb = callbacks();
+      client.render(request(1), cb);
+      const pending = client.exportBlob(source, exportRequest());
+      const renderId = worker.renders()[0]!.requestId;
+      const exportId = exports(worker)[0]!.requestId;
+      expect(renderId).not.toBe(exportId);
+
+      worker.reply({
+        type: "exported",
+        requestId: exportId,
+        blob: new Blob(["a"]),
+        width: 1,
+        height: 1,
+      });
+      await pending;
+      expect(cb.done).not.toHaveBeenCalled(); // the preview is still waiting for its own frame
+      worker.reply(frame(renderId));
+      expect(cb.done).toHaveBeenCalledTimes(1);
+    });
+
+    it("hands everything waiting back to the main thread if the Worker dies", async () => {
+      const { client, worker, source } = await ready();
+      const first = client.exportBlob(source, exportRequest());
+      const second = client.exportBlob(source, exportRequest(3000));
+      worker.onerror?.({});
+      await expect(first).resolves.toBe("unavailable");
+      await expect(second).resolves.toBe("unavailable");
+      await expect(client.exportBlob(source, exportRequest())).resolves.toBe("unavailable");
+    });
+
+    it("is unavailable, rather than failing, when the request can't be sent", async () => {
+      const { client, worker, source } = await ready();
+      worker.postMessage = () => {
+        throw new Error("DataCloneError");
+      };
+      await expect(client.exportBlob(source, exportRequest())).resolves.toBe("unavailable");
+      expect(client.usable()).toBe(true); // the Worker itself is fine
+    });
+  });
 });

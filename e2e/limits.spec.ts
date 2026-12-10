@@ -61,7 +61,7 @@ test.describe("large photos", () => {
     await expect(page.getByText(/Saved at/)).toHaveCount(0); // nothing was reduced, nothing to say
   });
 
-  test("when the browser can't make a big canvas, export steps down and says so", async ({
+  test("when the browser can't make a big canvas, export steps down and says so (page canvas)", async ({
     page,
   }) => {
     // Pretend to be a device that can only encode about 300,000 pixels, like a memory-starved phone.
@@ -72,9 +72,42 @@ test.describe("large photos", () => {
         return original.call(this, callback, type, quality);
       };
     });
-    await openTestPhoto(page);
+    // `?noworker` keeps the export on the page's own canvas, which is what is stubbed above.
+    await openTestPhoto(page, 800, 600, "?noworker");
     const bytes = await saveExport(page);
     expect(readImageSize(bytes)).toEqual({ width: 600, height: 450 }); // 75% of 800 × 600
     await expect(page.getByText("Saved at 600 × 450 instead of 800 × 600")).toBeVisible();
+  });
+
+  test("the same step-down happens when the export runs in the Worker", async ({ page }) => {
+    // A script added to the page doesn't run inside its Worker, so the Worker's own file is served
+    // with the same limit added to it: its canvas refuses to encode anything over 300,000 pixels.
+    await page.route("**/render.worker*", async (route) => {
+      const response = await route.fetch();
+      const limit = `
+        const encode = OffscreenCanvas.prototype.convertToBlob;
+        OffscreenCanvas.prototype.convertToBlob = function (options) {
+          if (this.width * this.height > 300000) {
+            return Promise.reject(new DOMException("too big", "InvalidStateError"));
+          }
+          return encode.call(this, options);
+        };
+      `;
+      await route.fulfill({ response, body: limit + (await response.text()) });
+    });
+    await openTestPhoto(page, 800, 600, "?profile");
+    const bytes = await saveExport(page);
+    expect(readImageSize(bytes)).toEqual({ width: 600, height: 450 });
+    await expect(page.getByText("Saved at 600 × 450 instead of 800 × 600")).toBeVisible();
+
+    // Both attempts (800 wide, refused; 600 wide, saved) were made by the Worker.
+    const profile = await page.evaluate(() =>
+      (
+        window as unknown as {
+          __pictoeProfile: { summary(): { stage: string; samples: number }[] };
+        }
+      ).__pictoeProfile.summary(),
+    );
+    expect(profile.find((r) => r.stage === "worker export")?.samples).toBe(2);
   });
 });

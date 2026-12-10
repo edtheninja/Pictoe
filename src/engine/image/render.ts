@@ -372,6 +372,8 @@ function applyMaskLayer(
  * Renders the source image through the edit state onto `target`.
  * `maxDimension` downscales for fast interactive previews; omit for export quality.
  * `maskLayers` (optional) are applied last, each stacking on top of everything above.
+ * `cacheMasks` says whether mask pixels may come from, and go into, the preview caches. By default
+ * only sized (preview) renders use them; an export passes false so no full-size mask stays behind.
  */
 export function renderImage(
   source: CanvasImageSource,
@@ -381,9 +383,10 @@ export function renderImage(
   target: RenderTarget,
   maxDimension?: number,
   maskLayers?: MaskLayer[],
+  cacheMasks?: boolean,
 ) {
   return timed("total", () =>
-    renderPipeline(source, srcW, srcH, edit, target, maxDimension, maskLayers),
+    renderPipeline(source, srcW, srcH, edit, target, maxDimension, maskLayers, cacheMasks),
   );
 }
 
@@ -395,6 +398,7 @@ function renderPipeline(
   target: RenderTarget,
   maxDimension: number | undefined,
   maskLayers: MaskLayer[] | undefined,
+  cacheMasks: boolean | undefined,
 ) {
   const out = outputSize(srcW, srcH, edit);
   // Clone strokes are applied to a cached copy of the source, before crop, rotation and filters.
@@ -448,8 +452,8 @@ function renderPipeline(
   timed("sharpen", () => sharpen(ctx, target, w, h, edit.adjustments.sharpness));
 
   if (maskLayers) {
-    // Only interactive previews (which pass maxDimension) use the cache.
-    const cached = maxDimension !== undefined;
+    // Only interactive previews (which pass maxDimension) use the cache, unless told otherwise.
+    const cached = cacheMasks ?? maxDimension !== undefined;
     const frame = frameOf(srcW, srcH, edit);
     // Prune only when masks are actually supplied, so holding "compare with
     // original" (which passes none) doesn't throw the cache away.
@@ -471,8 +475,32 @@ function renderPipeline(
 }
 
 /**
+ * Where an export can be rendered and encoded off the main thread (see renderClient.ts). Kept as
+ * a small interface so this file doesn't depend on the Worker plumbing.
+ *
+ * `exportBlob` resolves `"unavailable"` when it can't take the job at all (no Worker, the image
+ * isn't loaded there, the Worker died), and the export then runs here on the main thread.
+ * Otherwise it resolves with what the Worker made; a null blob means the browser couldn't
+ * encode an image that large, and the caller tries a smaller one, exactly as it does here.
+ */
+export type ExportOffload = {
+  exportBlob(
+    source: CanvasImageSource,
+    request: {
+      edit: EditState;
+      maskLayers: MaskLayer[] | undefined;
+      format: string;
+      quality: number;
+      maxDimension: number;
+    },
+  ): Promise<{ blob: Blob | null; width: number; height: number } | "unavailable">;
+};
+
+/**
  * Renders the edit at full size and encodes it. If the browser can't make a canvas that large
  * (or runs out of memory), it steps down to the largest size that works and says so in the result.
+ * With `offload`, the rendering and encoding happen in the Worker so the page stays responsive
+ * during a large export; anything the Worker can't do falls back to this thread.
  */
 export async function exportImageSafely(
   source: CanvasImageSource,
@@ -483,6 +511,7 @@ export async function exportImageSafely(
   quality: number,
   maskLayers?: MaskLayer[],
   size: SizeSetting = ORIGINAL_SIZE,
+  offload?: ExportOffload | null,
 ): Promise<ExportResult & { full: { width: number; height: number }; requested: ResolvedSize }> {
   const full = outputSize(srcW, srcH, edit);
   // The size asked for. The browser-limit fallback steps down from here, not from the full size,
@@ -492,6 +521,20 @@ export async function exportImageSafely(
     requested.width,
     requested.height,
     async (maxDimension) => {
+      if (offload) {
+        const made = await offload.exportBlob(source, {
+          edit,
+          maskLayers,
+          format,
+          quality,
+          maxDimension,
+        });
+        // A file of another type means the Worker's encoder can't make this format (Safari's
+        // OffscreenCanvas quietly writes PNG for WebP). The page's own encoder may still manage.
+        if (made !== "unavailable" && (made.blob === null || made.blob.type === format)) {
+          return made;
+        }
+      }
       const canvas = document.createElement("canvas");
       try {
         const { width, height } = renderImage(
@@ -502,6 +545,7 @@ export async function exportImageSafely(
           canvas,
           maxDimension,
           maskLayers,
+          false,
         );
         const blob = await new Promise<Blob | null>((resolve) =>
           canvas.toBlob(resolve, format, quality),

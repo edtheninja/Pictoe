@@ -35,9 +35,9 @@ export async function makePng(page: Page, width = 800, height = 600): Promise<Bu
 }
 
 /** Opens the app, imports the test photo, and waits until it is on the canvas. */
-export async function openTestPhoto(page: Page, width = 800, height = 600) {
+export async function openTestPhoto(page: Page, width = 800, height = 600, query = "") {
   // Wait for the server-rendered page to hydrate, or the file input has no handler yet.
-  await page.goto("/", { waitUntil: "networkidle" });
+  await page.goto(`/${query}`, { waitUntil: "networkidle" });
   const buffer = await makePng(page, width, height);
   await page.setInputFiles("input[type=file]", { name: "test.png", mimeType: "image/png", buffer });
   await expect(page.locator(IMAGE)).toBeVisible();
