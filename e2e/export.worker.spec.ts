@@ -113,10 +113,13 @@ test.describe("export in the Worker", () => {
       exportWithEdits(p, "?profile&noworker", big),
     );
 
-    // On the main thread the export is one long stall; with the Worker the page is only ever
-    // briefly busy (updating the dialog), however long the export itself takes.
-    expect(onMainThread.longest).toBeGreaterThan(300);
-    expect(viaWorker.longest).toBeLessThan(onMainThread.longest / 2);
-    expect(viaWorker.longest).toBeLessThan(500);
+    // How long the export stalls the page depends on the machine (a fast laptop saw 275 ms for
+    // this photo, a slow one nearly a second), so nothing here assumes a particular speed. The
+    // main-thread run only has to show that a stall was measured at all; what must hold is that
+    // the Worker run is a clear improvement on it, and never a long stall in itself.
+    const stalls = `longest stall (ms): Worker ${Math.round(viaWorker.longest)}, main thread ${Math.round(onMainThread.longest)}`;
+    expect(onMainThread.longest, stalls).toBeGreaterThan(100);
+    expect(viaWorker.longest, stalls).toBeLessThan(onMainThread.longest / 2);
+    expect(viaWorker.longest, stalls).toBeLessThan(500);
   });
 });
