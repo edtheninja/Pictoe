@@ -201,8 +201,12 @@ test.describe("batch export", () => {
     await page.keyboard.press("Escape"); // can't be closed while it is going
     await expect(dialog(page)).toBeVisible();
 
+    // Cancel once at least one photo is done (so there is something to keep), but well before
+    // the last, however fast this machine is.
+    await expect(dialog(page).getByText(/[1-4] of 5 done/)).toBeVisible();
     await dialog(page).getByRole("button", { name: "Cancel" }).click();
-    await expect(dialog(page).getByText("Stopping after this photo…")).toBeVisible();
+    // "Stopping after this photo…" is only on screen for a moment (the batch stops at the next
+    // gap between photos, which on a fast machine is almost at once), so it is not asserted here.
     await expect(dialog(page).getByText(/^Stopped\. \d+ photos? saved/)).toBeVisible({
       timeout: 90_000,
     });
