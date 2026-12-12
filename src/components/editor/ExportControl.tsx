@@ -35,19 +35,8 @@ import {
   type SizeSetting,
 } from "@/engine/image/exportSize";
 import { describeSize } from "@/engine/image/limits";
+import { FORMATS, QUALITY_PRESETS } from "@/engine/image/exportOptions";
 import type { ExportFormat, ExportQuality } from "@/types/editor";
-
-const FORMATS: { value: ExportFormat; label: string; ext: string }[] = [
-  { value: "image/jpeg", label: "JPG", ext: "jpg" },
-  { value: "image/png", label: "PNG", ext: "png" },
-  { value: "image/webp", label: "WebP", ext: "webp" },
-];
-
-const QUALITY_PRESETS: { key: ExportQuality; label: string; value: number }[] = [
-  { key: "high", label: "High", value: 0.92 },
-  { key: "medium", label: "Medium", value: 0.75 },
-  { key: "small", label: "Small", value: 0.6 },
-];
 
 type SizeChoice = "original" | "75" | "50" | "25" | "custom";
 

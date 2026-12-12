@@ -22,6 +22,7 @@ import { presetEdit, presetFromEdit } from "./presetLook";
 import { PresetThumbnail } from "./PresetThumbnail";
 import { useThumbnailBase } from "./useThumbnailBase";
 import { copyLook, describeLook, isPlainLook, sameLook } from "@/engine/image/editClipboard";
+import { BatchDialog } from "@/features/batch/BatchDialog";
 
 /**
  * Preset tiles are one swipeable row on a phone or tablet, so the panel stays short and "Yours"
@@ -38,6 +39,7 @@ export function PresetsPanel() {
   const [naming, setNaming] = useState(false);
   const [name, setName] = useState("");
   const [fileNote, setFileNote] = useState<string | null>(null);
+  const [batchOpen, setBatchOpen] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   // A small copy of the photo, made once, that every preset's thumbnail is drawn from.
   const thumbBase = useThumbnailBase(state.source);
@@ -231,6 +233,18 @@ export function PresetsPanel() {
             Save current as preset
           </button>
         )}
+      </div>
+
+      <div>
+        <p className="mb-xs text-[11px] uppercase tracking-[0.12em] text-text-muted">Batch</p>
+        <button
+          type="button"
+          onClick={() => setBatchOpen(true)}
+          className="w-full rounded-md border border-border px-sm py-1.5 text-[12px] text-text-secondary transition-colors duration-150 hover:border-accent hover:text-accent"
+        >
+          Apply to many photos…
+        </button>
+        <BatchDialog open={batchOpen} onOpenChange={setBatchOpen} userPresets={userPresets} />
       </div>
 
       <div>
