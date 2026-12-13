@@ -1,0 +1,228 @@
+# Multi-image library / filmstrip: design
+
+Status: **proposed, 13 Dec 2026.** Roadmap: M10, FR-81 in the PRD. Nothing here is built yet.
+
+This document says what the filmstrip is, how it fits the code that exists today, and how to build it
+in slices that each leave the app working. Section 2 lists the decisions I need from you, each with the
+answer I recommend, so "go with the recommendations" is a complete reply.
+
+## 1. What exists today (checked against the code)
+
+- **One photo, one saved record.** `src/engine/storage/session.ts` keeps a single IndexedDB record
+  under the key `current`: the photo (as a Blob, or as bytes where a browser can't store a Blob), its
+  name and type, the edit, the local areas and a schema version. Every change rewrites it after an
+  800 ms pause.
+- **One photo in the editor.** The editor's state (`editorReducer.ts`) holds one `source`, one `edit`,
+  one undo history (`past`/`future`), the local areas, the open tool and so on.
+- **Undo history is not saved.** A reload restores the photo, the edit and the areas, with an empty
+  history (`restoreSession`).
+- **The Pictoe button is a destructive "back".** In the header it is named "Return to import screen"
+  and calls `closeImage`, which resets the editor and **deletes the saved session**, with no
+  confirmation. One test (`e2e/copypaste.spec.ts`) uses it.
+- **One decoded photo in memory.** The page holds one `<img>` element for the photo and the render
+  Worker holds one decoded bitmap of it (`renderClient.useSource`). The renderer's per-photo caches
+  (for example the healed copy, `healedSource`) are keyed by that element, so a different photo gets
+  fresh ones.
+- **Small edited previews already exist.** The Presets tool renders each preset on a small copy of the
+  photo with the real pipeline (`PresetThumbnail.tsx`), which is what the filmstrip's thumbnails need.
+- **Things that already live above the photo and survive switching:** the copied look (copy and paste
+  edits) and the user's presets.
+
+## 2. Decisions needed from you
+
+Each has a recommendation. If you agree with all of them, say so and I'll start slice 1.
+
+| #   | Decision                             | Recommendation                                                                                                                                                                                                                 | Why                                                                                                                                |
+| --- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
+| D1  | How many photos in the library       | **50**, with a warning when the stored photos get large (about 400 MB) or the browser says storage is nearly full                                                                                                              | Matches the batch limit. Photos are stored in the browser, so there has to be a ceiling, and it should be said out loud            |
+| D2  | What the header's Pictoe button does | With **one** photo it stays as it is today. With **several** it becomes "Close this photo": it removes the current photo (asking first if it has edits) and opens its neighbour, and the last one returns to the import screen | Today's button deletes everything with no question asked. With a library that would be a trap                                      |
+| D3  | Do thumbnails show the edits         | **Yes**, rendered small with the real pipeline and refreshed when you leave a photo                                                                                                                                            | A strip of unedited originals can't tell you which photos you've worked on                                                         |
+| D4  | Undo history per photo               | **Kept while the tab is open, not saved across reloads** (same as today)                                                                                                                                                       | Saving history is a separate, larger piece of work, and nobody has asked for it                                                    |
+| D5  | Drag to reorder                      | **Slice 4**, not v1                                                                                                                                                                                                            | The strip is useful without it                                                                                                     |
+| D6  | Phone layout                         | **A "Photos (3)" button in the header that opens a sheet with a thumbnail grid**, not a strip                                                                                                                                  | The phone layout already stacks a header, the canvas, the tool controls and the tool dock. Another row would take the photo's room |
+| D7  | Keyboard                             | **Arrow keys move between photos while the strip has focus; no global shortcut yet**                                                                                                                                           | `[` and `]` are expected for brush size, and Alt+arrows is "back" in some browsers                                                 |
+| D8  | Batch export from the library        | **Out of scope here**, noted as a follow-up: "apply each photo's own edits"                                                                                                                                                    | Worth doing, but it is its own feature                                                                                             |
+
+## 3. Goals and non-goals
+
+Goals
+
+1. Open several photos, edit each, switch between them without losing anything, and find them all
+   again after a reload.
+2. With **one** photo the app looks and behaves exactly as it does now (no strip, no new chrome).
+3. Memory stays what it is today: one decoded photo at a time.
+4. A storage problem never interrupts editing, and is never silent.
+
+Non-goals (this feature): saved undo history, syncing between devices, tags or search, comparing two
+photos side by side, batch from the library, anything in the cloud tier.
+
+## 4. Architecture
+
+### 4.1 Choice: a library layer above the editor, not many editors
+
+The editor's reducer, tools, render pipeline and Worker all assume **one active photo**. Rewriting them
+to hold many would touch most of the app. Instead:
+
+- A new **library** (a small reducer, `src/state/library/`) holds the list of photos and which one is
+  active.
+- The existing editor state keeps meaning "the active photo". Switching **saves the outgoing photo's
+  working state into its library entry and loads the incoming one into the editor**, using the same
+  `restoreSession` path that a reload uses today.
+
+So almost nothing the editor does changes. The risk moves to the switch itself, which is small and
+testable (section 4.3).
+
+Rejected: one `EditorProvider` per photo (keeps all photos decoded and rendering, multiplying memory
+and Workers), and a rewrite of the editor state as a map of documents (large, and every tool would
+have to change).
+
+### 4.2 Data model
+
+```ts
+type LibraryPhoto = {
+  id: string; // random, stable
+  name: string;
+  type: string; // MIME type
+  blob: Blob; // the original, as imported
+  addedAt: number;
+  // The working state, filled in when the photo is left or saved:
+  edit: EditState;
+  maskLayers: MaskLayer[];
+  past: Snapshot[]; // undo history: memory only (D4)
+  future: Snapshot[];
+  thumbnail: Blob | null; // small JPEG of the edited photo (D3)
+  edited: boolean; // edit differs from the default, or it has areas
+};
+
+type LibraryState = {
+  photos: LibraryPhoto[]; // in strip order
+  activeId: string | null;
+  pending: string | null; // a switch in progress (section 4.3)
+};
+```
+
+The library reducer is pure and tested without a browser: `add`, `remove` (returning which photo
+becomes active), `select`, `reorder`, `updateWorking`, `setThumbnail`.
+
+### 4.3 Switching photos
+
+`select(id)`:
+
+1. **Flush.** Save the active photo's working state into its entry and write it to storage now (don't
+   wait for the 800 ms pause), so a switch can never lose an edit.
+2. **Load.** Create an object URL from the new photo's Blob, wait for the `<img>` to decode, and run
+   `analyzeImage`. This takes a moment for a large photo, so the editor keeps showing the current photo
+   (with a small "opening" state) until the new one is ready; it does not flash empty.
+3. **Swap.** Dispatch `restoreSession` with the new photo's source, edit and areas, then restore its
+   history. The canvas effect already hands the new element to the Worker.
+4. **Release.** Revoke the old photo's object URL and let its element go.
+
+Rules: **latest wins** (if you click through three photos quickly, only the last one is shown, and the
+earlier loads are discarded without being applied), and a photo that fails to decode is reported
+("Pictoe couldn't open this photo") and left in the strip, and the previous photo stays open.
+
+The viewport (zoom and pan) resets to fit on every switch. Per-photo zoom isn't worth remembering.
+
+### 4.4 Persistence (IndexedDB)
+
+Same database (`pictoe`) and the same object store (`session`), different keys, so **no database
+upgrade is needed**:
+
+| Key          | Value                                                                                                                                      |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `meta`       | `{ libraryVersion: 1, order: string[], activeId }`                                                                                         |
+| `photo:<id>` | the existing record shape: photo Blob (or bytes), name, type, edit, maskLayers, maskSpace, `schemaVersion`, plus `thumbnail` and `addedAt` |
+
+- Each photo is written on its own, so editing one photo rewrites only that photo's record and never
+  the others' (which may be many megabytes).
+- The per-photo record keeps going through the existing `normalizeSession`, so older or damaged data is
+  repaired the way it is today.
+- **Migration:** on load, if `meta` doesn't exist but `current` does, the saved photo becomes a library
+  of one: write `photo:<newId>` and `meta`, check that they read back, and only then delete `current`.
+  If anything fails, `current` is left alone and the app uses it as before. This runs once, silently.
+- **Downgrading** to a build from before the library will find no `current` and open empty. The photos
+  are still in the database. That is acceptable and worth one line in the release notes.
+- **Storage full or refused:** a write that fails (quota, a private window that won't store Blobs, as
+  today) keeps working in memory, and the strip shows a clear, non-blocking note: "These photos won't
+  be kept after you close this tab." Retry with bytes instead of a Blob stays, as in `saveSession`.
+- Ask the browser for persistent storage (`navigator.storage.persist()`) the first time a second photo
+  is added, so the browser is less likely to clear the library under storage pressure. It may say no;
+  that is fine and is not shown as an error.
+
+### 4.5 Memory and cost
+
+| Thing                         | Cost                                                                        | Budget                   |
+| ----------------------------- | --------------------------------------------------------------------------- | ------------------------ |
+| Decoded photo + Worker bitmap | as today, **one**                                                           | unchanged                |
+| Other photos                  | their Blobs only (the browser keeps large Blobs on disk)                    | cap 50 photos (D1)       |
+| Thumbnails                    | about 160 px on the long side, JPEG, **roughly 5 to 15 KB** each            | negligible               |
+| Undo history                  | snapshots share unchanged parts (see `editorReducer.ts`), so they are cheap | kept in memory per photo |
+
+Thumbnails: generated at import from the original, and regenerated from the **edited** photo when you
+leave it, with the same small-render approach as `PresetThumbnail`. A photo whose edit is the default
+shows its plain thumbnail.
+
+## 5. UI
+
+Guided by the product principles: the image is the protagonist; complexity appears when needed.
+
+- **One photo: nothing changes.** No strip, no new buttons.
+- **Adding photos:** an **Add photos** button appears in the header once there is a photo (it opens a
+  multi-photo picker, the same accepted types and limits as the import screen). Dropping photos onto
+  the canvas does the same (slice 4). Adding a second photo makes the strip appear.
+- **Desktop and tablet:** a slim strip under the canvas and above the tool dock: 56 to 64 px
+  thumbnails, the active one outlined in the accent colour, a small dot on photos you've edited, and
+  the file name on hover and in the accessible name. It scrolls horizontally if it overflows, and the
+  active thumbnail is kept in view.
+- **Phone:** a **Photos (3)** button in the header opens a sheet with a thumbnail grid (the same
+  `Sheet` or `Dialog` component from the UI kit in `src/components/ui/`). Choosing a photo closes the
+  sheet.
+- **Accessibility:** the strip is a `listbox` of `option`s with `aria-selected`, one tab stop (roving
+  focus), Left/Right/Home/End to move, Enter or Space to open the focused photo, Delete to remove it
+  (with the same confirmation as D2). Switching announces "Opened <name>, 2 of 5" politely. The strip
+  respects reduced motion, and its touch targets are at least 44 px (the usual minimum), which
+  slice 3's tests check.
+- **Removing a photo:** from the strip (a remove control on the focused or hovered thumbnail, and
+  Delete) or from the header's "Close this photo" (D2). If the photo has edits or areas, ask first; the
+  question says the edits will be lost. The next photo opens; the last removal returns to the import
+  screen and clears the library.
+- **Export:** unchanged. The Export panel exports the open photo. (Batch from the library is D8.)
+
+## 6. Risks and how each is handled
+
+| Risk                                                                           | Handling                                                                                                                                                  |
+| ------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Losing an edit on switch                                                       | Flush before every switch; a test edits, switches immediately and checks the edit survived a reload                                                       |
+| Race when switching quickly                                                    | Latest wins; older loads are dropped; tested with a controllable fake loader                                                                              |
+| Switch leaves state from the old photo behind (areas, heal source, tool state) | `restoreSession` already resets everything photo-specific; a test compares the editor state after a switch with a fresh open of the same photo            |
+| Worker holding the old bitmap                                                  | `renderClient.useSource` replaces it; a test checks one source at a time, and a browser test switches repeatedly and watches Worker count and the preview |
+| Migration corrupts the existing session                                        | Write new, read back, only then delete the old; failure leaves the old one in use; migration tested with a fake database that fails at each step          |
+| Storage quota                                                                  | Section 4.4; the note is tested by making writes fail                                                                                                     |
+| Large libraries make the strip slow                                            | Thumbnails are small and created once; the strip is a plain list of at most 50 small images; measured in slice 3                                          |
+| The header button's meaning changes                                            | D2, and `e2e/copypaste.spec.ts` is updated in slice 2                                                                                                     |
+
+## 7. Slices (each its own patch, each leaves the app working)
+
+1. **Library model and storage, no UI.** Pure library reducer and its tests; the multi-record storage
+   layer; the migration from `current`; fake-database tests including failures. The app behaves
+   exactly as before (it uses a library of one).
+   _Done when:_ all tests pass; the existing end-to-end suite passes unchanged.
+2. **Wire it into the editor.** Add photos, switch, remove; flush on switch; latest-wins loading;
+   history kept per photo in memory; the header button behaviour from D2. No strip yet: a temporary
+   minimal list is enough to test with. _Done when:_ a browser test imports three photos, edits each
+   differently, switches around, reloads, and finds all three with their own edits and the right photo
+   active; and with one photo nothing looks different.
+3. **The filmstrip and the phone sheet.** Strip, thumbnails (edited), the edited-dot, keyboard and
+   screen-reader behaviour, the phone sheet. _Done when:_ accessibility and layout browser tests pass
+   at desktop, tablet and phone sizes, and the screen-reader announcements are tested.
+4. **Polish.** Drag to reorder, storage-full note, persistent-storage request, drop onto canvas.
+
+Real-device checks (Safari and iPhone: storage limits, sheet behaviour) remain yours to run, as with
+the other milestones.
+
+## 8. What I could not check from here
+
+- Real storage quotas on Safari and iPhone, which are the likeliest place for the cap in D1 to need
+  tuning.
+- How the switch feels with very large photos on slow phones. Slice 2 measures the time to open a
+  photo on my machine; the numbers that matter are on yours.
