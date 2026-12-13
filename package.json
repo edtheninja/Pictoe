@@ -16,6 +16,7 @@
     "bench": "PICTOE_BENCH=1 vitest run src/engine/image/colorStage.bench.test.ts",
     "e2e": "playwright test",
     "e2e:devices": "PW_DEVICES=1 playwright test",
+    "e2e:pwa": "PW_PWA=1 playwright test --project=pwa",
     "test:watch": "vitest"
   },
   "dependencies": {

@@ -72,6 +72,10 @@ jobs:
       - name: End-to-end tests
         run: bun run e2e
 
+      # Builds the production app and checks it opens offline and can be installed.
+      - name: Offline and install tests
+        run: bun run e2e:pwa
+
       - name: Keep the report when a test fails
         if: failure()
         uses: actions/upload-artifact@v4

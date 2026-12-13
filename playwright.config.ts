@@ -24,6 +24,16 @@ const cloudTests = /cloud\/.*\.spec\.ts$/;
 const CLOUD_API = "http://127.0.0.1:8787";
 const CLOUD_APP = "http://127.0.0.1:8081";
 
+/**
+ * The offline/installable tests (e2e/pwa/) need the real production build, because the service
+ * worker only exists there, so they build the app and serve it (about a minute) and only run on
+ * request: `npm run e2e:pwa`, or PW_PWA=1 with a normal run. They are not part of the default run,
+ * so the everyday `npm run e2e` stays quick.
+ */
+const withPwa = !!process.env["PW_PWA"];
+const pwaTests = /pwa\/.*\.spec\.ts$/;
+const PWA_APP = "http://127.0.0.1:8082";
+
 export default defineConfig({
   testDir: "e2e",
   timeout: 60_000,
@@ -55,8 +65,9 @@ export default defineConfig({
         },
       ]
     : [
-        { name: "chromium", testIgnore: [deviceTests, cloudTests] },
+        { name: "chromium", testIgnore: [deviceTests, cloudTests, pwaTests] },
         { name: "cloud", testMatch: cloudTests, use: { baseURL: CLOUD_APP } },
+        ...(withPwa ? [{ name: "pwa", testMatch: pwaTests, use: { baseURL: PWA_APP } }] : []),
       ],
   webServer: [
     {
@@ -82,5 +93,19 @@ export default defineConfig({
             timeout: 120_000,
           },
         ]),
+    ...(withPwa && !devicesMode
+      ? [
+          {
+            // The node-server target gives a program that runs anywhere; the real deployment
+            // builds for Cloudflare, with the same files and the same service worker.
+            command:
+              "NITRO_PRESET=node-server npm run build && PORT=8082 HOST=127.0.0.1 node .output/server/index.mjs",
+            url: PWA_APP,
+            // Never reuse one that's already running: it could be an older build.
+            reuseExistingServer: false,
+            timeout: 300_000,
+          },
+        ]
+      : []),
   ],
 });

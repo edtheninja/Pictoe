@@ -1,11 +1,8 @@
 import { expect, test } from "@playwright/test";
 import { openTestPhoto } from "./helpers";
 
-/** Hosts the page loads fonts from. Not the cloud tier, and not what this test is about. */
-const FONT_HOSTS = ["fonts.googleapis.com", "fonts.gstatic.com"];
-
 /** A build with no gateway address behaves as the editor always has: no cloud control, and no
- *  request to anywhere but the app itself (and its font host). */
+ *  request to anywhere but the app itself (its fonts are served from the app too). */
 test("without a cloud gateway there is no cloud control and no outside request", async ({
   page,
 }) => {
@@ -13,7 +10,7 @@ test("without a cloud gateway there is no cloud control and no outside request",
   page.on("request", (r) => {
     const url = new URL(r.url());
     const local = ["127.0.0.1", "localhost"].includes(url.hostname);
-    if (!local && !FONT_HOSTS.includes(url.hostname) && url.protocol.startsWith("http")) {
+    if (!local && url.protocol.startsWith("http")) {
       outside.push(r.url());
     }
   });
