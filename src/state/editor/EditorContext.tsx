@@ -34,7 +34,12 @@ import {
   type EditorState,
 } from "./editorReducer";
 import { analyzeImage } from "@/engine/image/analyze";
-import { saveSession, loadSession, clearSession } from "@/engine/storage/session";
+import {
+  clearLibraryStorage,
+  loadActivePhoto,
+  newPhotoId,
+  saveActivePhoto,
+} from "@/engine/storage/library";
 import { normalizeSession } from "@/engine/storage/sessionSchema";
 import { frameOf, migrateLegacyLayers } from "@/engine/image/maskSpace";
 import {
@@ -114,6 +119,20 @@ type EditorApi = {
 
 const EditorContext = createContext<EditorApi | null>(null);
 
+/**
+ * Each open photo has a stable id, the key its saved record lives under. With one photo open this
+ * is invisible; it is what lets the library hold many (docs/filmstrip-design.md).
+ */
+const photoIds = new WeakMap<SourceImage, string>();
+function idFor(source: SourceImage): string {
+  let id = photoIds.get(source);
+  if (!id) {
+    id = newPhotoId();
+    photoIds.set(source, id);
+  }
+  return id;
+}
+
 export function EditorProvider({ children }: { children: ReactNode }) {
   const [state, dispatch] = useReducer(editorReducer, editorInitialState);
   const snapshotRef = useRef<EditState | null>(null);
@@ -150,8 +169,9 @@ export function EditorProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const saved = await loadSession();
-      if (!saved || cancelled) return;
+      const loaded = await loadActivePhoto();
+      if (!loaded || cancelled) return;
+      const saved = loaded.record;
       // Saves outlive the code that wrote them: fill in what older saves lack and repair what's
       // invalid, so the rest of the editor can rely on a complete, well-formed edit.
       const restored = normalizeSession(saved);
@@ -173,6 +193,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
           type: saved.type,
           blob: saved.imageBlob,
         };
+        photoIds.set(source, loaded.id); // it keeps the id it was saved under
         dispatch({
           type: "restoreSession",
           source,
@@ -210,7 +231,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
     saveTimeoutRef.current = window.setTimeout(() => {
       if (!state.source) return;
 
-      void saveSession({
+      void saveActivePhoto(idFor(state.source), {
         imageBlob: state.source.blob,
         name: state.source.name,
         type: state.source.type,
@@ -238,7 +259,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
         dispatch({ type: "setSource", source, analysis: analyzeImage(source.element) }),
       closeImage: () => {
         dispatch({ type: "closeImage" });
-        clearSession();
+        void clearLibraryStorage();
       },
       setAdjustment: (key, value) => dispatch({ type: "setAdjustment", key, value }),
       beginInteraction,

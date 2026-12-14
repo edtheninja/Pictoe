@@ -1,0 +1,339 @@
+/**
+ * Where the photos live between visits: one record per photo, and a small index of which photos
+ * there are, in what order, and which is open. See docs/filmstrip-design.md, section 4.4.
+ *
+ * Keys, in the same IndexedDB store the single saved photo always used:
+ *   meta         { libraryVersion, order: [id...], activeId }
+ *   photo:<id>   the photo and its working state (what a saved session always held)
+ *   thumb:<id>   a small picture of the photo as edited (separate, so saving an edit never
+ *                rewrites it, and a thumbnail never rewrites the photo)
+ *   current      the OLD single saved photo. Read once and moved into the new layout, see below.
+ *
+ * Nothing here throws to its caller: persistence is a convenience, and a failure never interrupts
+ * editing. A failure is warned about and reported in the result where the caller can use it.
+ */
+import type { EditState, MaskLayer } from "@/types/editor";
+import { openIdbKv, type Kv } from "./kv";
+import { SESSION_SCHEMA_VERSION } from "./sessionSchema";
+import { photoBlob, withBytes, type StoredPhoto } from "./sessionBlob";
+
+/** What one photo's saved record holds. (Unchanged from the single-photo days.) */
+export type SavedSession = {
+  imageBlob: Blob;
+  name: string;
+  type: string;
+  edit: EditState;
+  maskLayers?: MaskLayer[];
+  /** "source": strokes are relative to the source image. Absent in older saves (relative to the visible frame). */
+  maskSpace?: "source";
+  /** Which version of the saved shape this is. Stamped on every save; absent in older saves. */
+  schemaVersion?: number;
+};
+
+export type LibraryRecord = SavedSession & { id: string };
+
+export const LIBRARY_VERSION = 1;
+export type LibraryMeta = { libraryVersion: number; order: string[]; activeId: string | null };
+
+/**
+ * The id the old single saved photo gets when it is moved into the library. It is fixed, not
+ * random, on purpose: two moves running at once (the page mounts its editor twice in development,
+ * and two tabs can open together) then write identical records instead of two different ones.
+ */
+export const LEGACY_PHOTO_ID = "migrated";
+const legacyId = () => LEGACY_PHOTO_ID;
+
+export const META_KEY = "meta";
+export const LEGACY_KEY = "current";
+export const photoKey = (id: string) => `photo:${id}`;
+export const thumbKey = (id: string) => `thumb:${id}`;
+
+export type SaveResult = { ok: true } | { ok: false; reason: "quota" | "failed" };
+
+/** A random id for a photo. `crypto.randomUUID` only exists on secure pages, so fall back. */
+export function newPhotoId(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+
+// ---------------------------------------------------------------------------------------------
+// The index
+
+/** The index, or null when there is none or it is unusable (then it can be rebuilt). */
+export async function readMeta(kv: Kv): Promise<LibraryMeta | null> {
+  const raw = await kv.get(META_KEY);
+  if (!isRecord(raw) || !Array.isArray(raw["order"])) return null;
+  const order = raw["order"].filter((id): id is string => typeof id === "string");
+  const active = raw["activeId"];
+  return {
+    libraryVersion: typeof raw["libraryVersion"] === "number" ? raw["libraryVersion"] : 1,
+    order: [...new Set(order)],
+    activeId: typeof active === "string" ? active : null,
+  };
+}
+
+export async function writeMeta(kv: Kv, meta: LibraryMeta): Promise<void> {
+  await kv.put(META_KEY, { ...meta, libraryVersion: LIBRARY_VERSION });
+}
+
+/** An index made from the photo records themselves, for when the index is lost or damaged. */
+async function rebuildMeta(kv: Kv): Promise<LibraryMeta | null> {
+  const ids = (await kv.keys())
+    .filter((key) => key.startsWith("photo:"))
+    .map((key) => key.slice("photo:".length))
+    .sort(); // the original order is lost with the index; ids are random, so this is just stable
+  return ids.length === 0
+    ? null
+    : { libraryVersion: LIBRARY_VERSION, order: ids, activeId: ids[0] ?? null };
+}
+
+// ---------------------------------------------------------------------------------------------
+// One photo
+
+/** The photo's record, or null when it is missing or has no usable photo in it. */
+export async function readRecord(kv: Kv, id: string): Promise<LibraryRecord | null> {
+  const stored = await kv.get(photoKey(id));
+  if (!isRecord(stored)) return null;
+  const blob = photoBlob(stored as unknown as StoredPhoto);
+  if (!blob) {
+    console.warn(`[pictoe] the saved photo ${id} has no usable image; ignoring it`);
+    return null;
+  }
+  const { imageBlob: _blob, imageBytes: _bytes, ...rest } = stored;
+  return { ...rest, imageBlob: blob, id } as LibraryRecord;
+}
+
+const isQuota = (error: unknown) =>
+  typeof error === "object" &&
+  error !== null &&
+  (error as { name?: string }).name === "QuotaExceededError";
+
+/**
+ * Writes a photo's record. Some browsers won't store a Blob in IndexedDB in some modes (WebKit in
+ * private browsing, for one) but will store the same bytes, so a failed write is tried again with
+ * the bytes before it is called a failure.
+ */
+export async function writeRecord(kv: Kv, record: LibraryRecord): Promise<SaveResult> {
+  const stamped = { ...record, maskSpace: "source", schemaVersion: SESSION_SCHEMA_VERSION };
+  try {
+    await kv.put(photoKey(record.id), stamped);
+    return { ok: true };
+  } catch (first) {
+    if (isQuota(first)) return { ok: false, reason: "quota" };
+    console.warn("[pictoe] saving the photo as a Blob failed; retrying with its bytes:", first);
+  }
+  try {
+    await kv.put(photoKey(record.id), await withBytes(stamped));
+    return { ok: true };
+  } catch (second) {
+    console.warn("[pictoe] could not save the photo:", second);
+    return { ok: false, reason: isQuota(second) ? "quota" : "failed" };
+  }
+}
+
+export async function readThumbnail(kv: Kv, id: string): Promise<Blob | null> {
+  const stored = await kv.get(thumbKey(id));
+  return stored instanceof Blob ? stored : null;
+}
+
+export async function writeThumbnail(kv: Kv, id: string, thumbnail: Blob): Promise<void> {
+  await kv.put(thumbKey(id), thumbnail);
+}
+
+/** Removes a photo, its thumbnail, and its place in the index. */
+export async function removePhoto(kv: Kv, id: string): Promise<void> {
+  await kv.delete(photoKey(id));
+  await kv.delete(thumbKey(id));
+  const meta = await readMeta(kv);
+  if (meta) {
+    const order = meta.order.filter((other) => other !== id);
+    await writeMeta(kv, {
+      ...meta,
+      order,
+      activeId: meta.activeId === id ? (order[0] ?? null) : meta.activeId,
+    });
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Moving the old single saved photo into this layout
+
+/**
+ * If the library has no index but the old single saved photo is there, makes a library of one from
+ * it. The order is what keeps a person's photo safe: write the new records, read them back, and
+ * only then delete the old one. If any step fails, the new records are removed again and the old
+ * photo is left exactly as it was (and loadActive still opens it from there).
+ *
+ * Returns true when it moved a photo.
+ */
+export async function migrateLegacy(kv: Kv, makeId: () => string = legacyId): Promise<boolean> {
+  if (await readMeta(kv)) return false;
+  const legacy = await kv.get(LEGACY_KEY);
+  if (!isRecord(legacy)) return false;
+  if (!photoBlob(legacy as unknown as StoredPhoto)) {
+    console.warn("[pictoe] the saved session has no usable photo; ignoring it");
+    return false;
+  }
+
+  const id = makeId();
+  // Copied as it is stored (a Blob, or bytes where a browser can't store a Blob), so the move
+  // can't fail where the original save succeeded.
+  const record = { ...legacy, id };
+  const meta: LibraryMeta = { libraryVersion: LIBRARY_VERSION, order: [id], activeId: id };
+  try {
+    await kv.put(photoKey(id), record);
+    await writeMeta(kv, meta);
+    // Read back what was written before trusting it enough to delete the original.
+    const back = await readRecord(kv, id);
+    const backMeta = await readMeta(kv);
+    if (!back || backMeta?.order.length !== 1 || backMeta.order[0] !== id) {
+      throw new Error("the moved photo did not read back");
+    }
+    await kv.delete(LEGACY_KEY);
+    return true;
+  } catch (error) {
+    console.warn(
+      "[pictoe] could not move the saved photo into the library; keeping it as it was:",
+      error,
+    );
+    // Take back what was half-written, but only while the old photo is still there. If it is
+    // gone, a move running alongside this one finished, and what is there is its work, not ours.
+    const oldPhotoRemains = await kv.get(LEGACY_KEY).then(
+      (value) => value !== undefined,
+      () => true,
+    );
+    if (oldPhotoRemains) await Promise.allSettled([kv.delete(photoKey(id)), kv.delete(META_KEY)]);
+    return false;
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// What the app uses
+
+export type LoadedPhoto = { id: string; record: LibraryRecord };
+
+/**
+ * The photo that was open, ready to restore. Moves an old single saved photo in first. Falls back
+ * to the first photo that can still be read if the open one can't, and to the old single saved
+ * photo if moving it failed.
+ */
+export async function loadActive(
+  kv: Kv,
+  makeId: () => string = legacyId,
+): Promise<LoadedPhoto | null> {
+  await migrateLegacy(kv, makeId);
+
+  let meta = await readMeta(kv);
+  if (meta && meta.libraryVersion > LIBRARY_VERSION) {
+    console.warn(
+      "[pictoe] the library was saved by a newer version; opening what this version understands",
+    );
+  }
+  if (!meta) meta = await rebuildMeta(kv);
+
+  if (meta) {
+    // An old single saved photo that lingers beside a working library is stale: tidy it away.
+    if ((await kv.get(LEGACY_KEY)) !== undefined) await kv.delete(LEGACY_KEY).catch(() => {});
+    const candidates = [...new Set([...(meta.activeId ? [meta.activeId] : []), ...meta.order])];
+    for (const id of candidates) {
+      const record = await readRecord(kv, id);
+      if (record) return { id, record };
+    }
+    return null;
+  }
+
+  // No library, and moving the old photo failed: open it from where it is. Its first save in the
+  // new layout moves it for real.
+  const legacy = await kv.get(LEGACY_KEY);
+  const blob = isRecord(legacy) ? photoBlob(legacy as unknown as StoredPhoto) : null;
+  if (!isRecord(legacy) || !blob) return null;
+  const id = makeId();
+  const { imageBlob: _blob, imageBytes: _bytes, ...rest } = legacy;
+  return { id, record: { ...rest, imageBlob: blob, id } as LibraryRecord };
+}
+
+/** Saves the open photo's record, and records it in the index as the open one. */
+export async function saveActive(kv: Kv, id: string, session: SavedSession): Promise<SaveResult> {
+  const result = await writeRecord(kv, { ...session, id });
+  if (!result.ok) return result;
+  try {
+    const meta = (await readMeta(kv)) ?? {
+      libraryVersion: LIBRARY_VERSION,
+      order: [],
+      activeId: null,
+    };
+    const order = meta.order.includes(id) ? meta.order : [...meta.order, id];
+    if (order !== meta.order || meta.activeId !== id || meta.libraryVersion !== LIBRARY_VERSION) {
+      await writeMeta(kv, { libraryVersion: LIBRARY_VERSION, order, activeId: id });
+      // The new layout now holds this photo, so an old single saved photo is stale. Tidying it
+      // away is best effort: the photo itself is saved either way.
+      await kv.delete(LEGACY_KEY).catch(() => {});
+    }
+    return { ok: true };
+  } catch (error) {
+    console.warn("[pictoe] could not update the library index:", error);
+    return { ok: false, reason: isQuota(error) ? "quota" : "failed" };
+  }
+}
+
+/** Removes everything: every photo, every thumbnail, the index, and any old single saved photo. */
+export async function clearAll(kv: Kv): Promise<void> {
+  const keys = await kv.keys();
+  const ours = keys.filter(
+    (key) =>
+      key === META_KEY ||
+      key === LEGACY_KEY ||
+      key.startsWith("photo:") ||
+      key.startsWith("thumb:"),
+  );
+  await Promise.allSettled(ours.map((key) => kv.delete(key)));
+}
+
+// ---------------------------------------------------------------------------------------------
+// With the real database. Each call opens, does its work and closes; none of them throws.
+
+/**
+ * One operation on the library at a time: in this page, in order, and across tabs where the browser
+ * has Web Locks. Loading moves an old photo and saving updates the index; two of either at once
+ * could interleave and leave the library in a state neither meant.
+ */
+const LOCK_NAME = "pictoe-library";
+let queue: Promise<unknown> = Promise.resolve();
+function serialized<T>(work: () => Promise<T>): Promise<T> {
+  const run = async (): Promise<T> => {
+    const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
+    return locks ? await locks.request(LOCK_NAME, work) : await work();
+  };
+  const result = queue.then(run, run);
+  queue = result.catch(() => {});
+  return result;
+}
+
+function withStore<T>(fallback: T, work: (kv: Kv) => Promise<T>): Promise<T> {
+  return serialized(async () => {
+    let kv: Kv | undefined;
+    try {
+      kv = await openIdbKv();
+      return await work(kv);
+    } catch (error) {
+      console.warn("[pictoe] the saved photos could not be reached:", error);
+      return fallback;
+    } finally {
+      kv?.close();
+    }
+  });
+}
+
+export const loadActivePhoto = () => withStore<LoadedPhoto | null>(null, (kv) => loadActive(kv));
+
+export const saveActivePhoto = (id: string, session: SavedSession) =>
+  withStore<SaveResult>({ ok: false, reason: "failed" }, (kv) => saveActive(kv, id, session));
+
+export const clearLibraryStorage = () => withStore<void>(undefined, (kv) => clearAll(kv));

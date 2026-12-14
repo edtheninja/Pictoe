@@ -84,7 +84,6 @@ type LibraryPhoto = {
   name: string;
   type: string; // MIME type
   blob: Blob; // the original, as imported
-  addedAt: number;
   // The working state, filled in when the photo is left or saved:
   edit: EditState;
   maskLayers: MaskLayer[];
@@ -128,23 +127,41 @@ The viewport (zoom and pan) resets to fit on every switch. Per-photo zoom isn't 
 Same database (`pictoe`) and the same object store (`session`), different keys, so **no database
 upgrade is needed**:
 
-| Key          | Value                                                                                                                                      |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `meta`       | `{ libraryVersion: 1, order: string[], activeId }`                                                                                         |
-| `photo:<id>` | the existing record shape: photo Blob (or bytes), name, type, edit, maskLayers, maskSpace, `schemaVersion`, plus `thumbnail` and `addedAt` |
+| Key          | Value                                                                                                      |
+| ------------ | ---------------------------------------------------------------------------------------------------------- |
+| `meta`       | `{ libraryVersion: 1, order: string[], activeId }`                                                         |
+| `photo:<id>` | the existing record shape: photo Blob (or bytes), name, type, edit, maskLayers, maskSpace, `schemaVersion` |
+| `thumb:<id>` | the photo's small thumbnail, as its own record (slice 3)                                                   |
+
+_Revised during slice 1:_ the thumbnail is its own record rather than a field of the photo record, so
+saving an edit never rewrites it and a new thumbnail never rewrites the photo. `addedAt` was dropped:
+the order lives in `meta`, and nothing needs the time.
 
 - Each photo is written on its own, so editing one photo rewrites only that photo's record and never
-  the others' (which may be many megabytes).
+  the others' (which may be many megabytes). `meta` is only rewritten when the list or the open photo
+  changes.
 - The per-photo record keeps going through the existing `normalizeSession`, so older or damaged data is
   repaired the way it is today.
-- **Migration:** on load, if `meta` doesn't exist but `current` does, the saved photo becomes a library
-  of one: write `photo:<newId>` and `meta`, check that they read back, and only then delete `current`.
-  If anything fails, `current` is left alone and the app uses it as before. This runs once, silently.
+- **Migration** (built in slice 1, `migrateLegacy`): on load, if `meta` doesn't exist but `current`
+  does, the saved photo becomes a library of one. The order is what keeps it safe: write
+  `photo:migrated` and `meta`, **read both back**, and only then delete `current`. If any step fails,
+  what was half-written is removed again (but only while `current` still exists), `current` is left
+  alone, and the app opens the photo from `current` as before; its first save moves it for real. A
+  save that fails only to tidy `current` away is still a success. The moved photo has the **fixed id
+  `migrated`** rather than a random one, so two moves running at once write identical records.
+- **One operation at a time.** Every load, save and clear runs in order inside this page, and under a
+  Web Lock named `pictoe-library` where the browser has them, so two tabs can't interleave. This
+  matters: the development page mounts its editor twice, which started two moves at once and showed
+  that random ids plus cleanup-on-failure could delete each other's records. A test for that fails
+  if the ordering is removed.
+- **Lost or damaged index:** if `meta` is missing or unreadable but photo records exist, the index is
+  rebuilt from them (the original order is lost; it is then by id). If the open photo can't be read,
+  the next readable one opens.
 - **Downgrading** to a build from before the library will find no `current` and open empty. The photos
   are still in the database. That is acceptable and worth one line in the release notes.
 - **Storage full or refused:** a write that fails (quota, a private window that won't store Blobs, as
   today) keeps working in memory, and the strip shows a clear, non-blocking note: "These photos won't
-  be kept after you close this tab." Retry with bytes instead of a Blob stays, as in `saveSession`.
+  be kept after you close this tab." Retry with bytes instead of a Blob stays, as the old `saveSession` did. Saves report why they failed (`quota` or `failed`) so the note can say so; nothing ever throws into the editor.
 - Ask the browser for persistent storage (`navigator.storage.persist()`) the first time a second photo
   is added, so the browser is less likely to clear the library under storage pressure. It may say no;
   that is fine and is not shown as an error.
