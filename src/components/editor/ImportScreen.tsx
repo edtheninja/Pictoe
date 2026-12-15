@@ -1,31 +1,27 @@
 import { useRef, useState } from "react";
 import { useEditor } from "@/state/editor/EditorContext";
-import { loadImageFile, ImageLoadError } from "@/engine/image/load";
 
 export function ImportScreen() {
-  const { setSource, setError } = useEditor();
+  const { openPhotos } = useEditor();
   const inputRef = useRef<HTMLInputElement>(null);
 
   const [dragging, setDragging] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
 
-  const handleFile = async (file?: File | null) => {
-    if (!file || isLoading) return;
+  const handleFiles = async (files?: FileList | null) => {
+    const chosen = files ? Array.from(files) : [];
+    if (chosen.length === 0 || isLoading) return;
 
     setMessage(null);
     setIsLoading(true);
 
     try {
-      const image = await loadImageFile(file);
-      setSource(image);
-      setError(null);
-    } catch (err) {
-      setMessage(
-        err instanceof ImageLoadError
-          ? err.message
-          : "Pictoe couldn't process this image. Try another image or check its format.",
-      );
+      // One or several: the first opens and the rest are kept with it.
+      const { added, problem } = await openPhotos(chosen);
+      if (added === 0) setMessage(problem);
+    } catch {
+      setMessage("Pictoe couldn't process this image. Try another image or check its format.");
     } finally {
       setIsLoading(false);
     }
@@ -77,7 +73,7 @@ export function ImportScreen() {
             onDrop={(event) => {
               event.preventDefault();
               setDragging(false);
-              void handleFile(event.dataTransfer.files?.[0]);
+              void handleFiles(event.dataTransfer.files);
             }}
             className={[
               "group flex w-full flex-col items-center justify-center",
@@ -132,11 +128,13 @@ export function ImportScreen() {
           <input
             ref={inputRef}
             type="file"
+            multiple
             accept="image/jpeg,image/png,image/webp"
             className="sr-only"
             aria-label="Choose an image to edit"
             onChange={(event) => {
-              void handleFile(event.target.files?.[0]);
+              void handleFiles(event.target.files);
+              event.target.value = ""; // so choosing the same photo again still counts
             }}
           />
         </div>

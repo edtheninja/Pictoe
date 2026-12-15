@@ -33,15 +33,13 @@ import {
   editorReducer,
   type EditorState,
 } from "./editorReducer";
-import { analyzeImage } from "@/engine/image/analyze";
+import { saveActivePhoto } from "@/engine/storage/library";
+import { idFor } from "@/state/library/photoIds";
 import {
-  clearLibraryStorage,
-  loadActivePhoto,
-  newPhotoId,
-  saveActivePhoto,
-} from "@/engine/storage/library";
-import { normalizeSession } from "@/engine/storage/sessionSchema";
-import { frameOf, migrateLegacyLayers } from "@/engine/image/maskSpace";
+  usePhotoLibrary,
+  type OpenPhotosResult,
+  type PhotoSummary,
+} from "@/state/library/usePhotoLibrary";
 import {
   copyLook,
   isPlainLook,
@@ -57,7 +55,20 @@ type EditorApi = {
   canUndo: boolean;
   canRedo: boolean;
   isEdited: boolean;
-  setSource: (source: SourceImage) => void;
+  /** Every photo in the library, in order, and which one is open. One entry when only one is. */
+  photos: readonly PhotoSummary[];
+  /** A photo is on its way in; the one that was open stays on screen until it is ready. */
+  switching: boolean;
+  /**
+   * Opens photos: into an empty editor the first one opens and the rest are kept; into a
+   * library they are added and the open photo stays open. Says what, if anything, went wrong.
+   */
+  openPhotos: (files: readonly File[]) => Promise<OpenPhotosResult>;
+  /** Saves the open photo's work and opens this one. Asking again before it opens replaces the request. */
+  switchPhoto: (id: string) => void;
+  /** Takes a photo out of the library for good. Removing the open photo opens its neighbour first. */
+  removePhoto: (id: string) => void;
+  /** Closes everything and deletes every saved photo: back to the import screen. */
   closeImage: () => void;
   /** live drag: updates value without touching history */
   setAdjustment: (key: AdjustmentKey, value: number) => void;
@@ -119,20 +130,6 @@ type EditorApi = {
 
 const EditorContext = createContext<EditorApi | null>(null);
 
-/**
- * Each open photo has a stable id, the key its saved record lives under. With one photo open this
- * is invisible; it is what lets the library hold many (docs/filmstrip-design.md).
- */
-const photoIds = new WeakMap<SourceImage, string>();
-function idFor(source: SourceImage): string {
-  let id = photoIds.get(source);
-  if (!id) {
-    id = newPhotoId();
-    photoIds.set(source, id);
-  }
-  return id;
-}
-
 export function EditorProvider({ children }: { children: ReactNode }) {
   const [state, dispatch] = useReducer(editorReducer, editorInitialState);
   const snapshotRef = useRef<EditState | null>(null);
@@ -165,58 +162,8 @@ export function EditorProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  // Restore a saved session once, on mount.
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      const loaded = await loadActivePhoto();
-      if (!loaded || cancelled) return;
-      const saved = loaded.record;
-      // Saves outlive the code that wrote them: fill in what older saves lack and repair what's
-      // invalid, so the rest of the editor can rely on a complete, well-formed edit.
-      const restored = normalizeSession(saved);
-      if (!restored) return;
-      const url = URL.createObjectURL(saved.imageBlob);
-      try {
-        const element = await new Promise<HTMLImageElement>((resolve, reject) => {
-          const img = new Image();
-          img.onload = () => resolve(img);
-          img.onerror = () => reject(new Error("restore failed"));
-          img.src = url;
-        });
-        if (cancelled) return;
-        const source: SourceImage = {
-          element,
-          width: element.naturalWidth,
-          height: element.naturalHeight,
-          name: saved.name,
-          type: saved.type,
-          blob: saved.imageBlob,
-        };
-        photoIds.set(source, loaded.id); // it keeps the id it was saved under
-        dispatch({
-          type: "restoreSession",
-          source,
-          analysis: analyzeImage(element),
-          edit: restored.edit,
-          maskLayers:
-            restored.maskSpace === "source"
-              ? restored.maskLayers
-              : migrateLegacyLayers(
-                  restored.maskLayers,
-                  frameOf(source.width, source.height, restored.edit),
-                ),
-        });
-      } catch (error) {
-        // Corrupt/unreadable saved session — fall back to the empty state
-        // rather than block the app, but say so: a restore that quietly fails is hard to find.
-        console.warn("[pictoe] could not restore the saved session:", error);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  const library = usePhotoLibrary({ state, stateRef, dispatch });
+  const { isRemoved } = library;
 
   // Autosave, debounced — avoids writing to IndexedDB on every slider frame.
   const saveTimeoutRef = useRef<number | undefined>(undefined);
@@ -230,6 +177,8 @@ export function EditorProvider({ children }: { children: ReactNode }) {
 
     saveTimeoutRef.current = window.setTimeout(() => {
       if (!state.source) return;
+      // A photo that was just removed must not be written back by a save that was already waiting.
+      if (isRemoved(idFor(state.source))) return;
 
       void saveActivePhoto(idFor(state.source), {
         imageBlob: state.source.blob,
@@ -246,7 +195,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
         window.clearTimeout(saveTimeoutRef.current);
       }
     };
-  }, [state.source, state.edit, state.maskLayers]);
+  }, [state.source, state.edit, state.maskLayers, isRemoved]);
 
   const api = useMemo<EditorApi>(
     () => ({
@@ -255,12 +204,12 @@ export function EditorProvider({ children }: { children: ReactNode }) {
       canUndo: canUndoState(state),
       canRedo: canRedoState(state),
       isEdited: JSON.stringify(state.edit) !== JSON.stringify(DEFAULT_EDIT_STATE),
-      setSource: (source) =>
-        dispatch({ type: "setSource", source, analysis: analyzeImage(source.element) }),
-      closeImage: () => {
-        dispatch({ type: "closeImage" });
-        void clearLibraryStorage();
-      },
+      photos: library.photos,
+      switching: library.switching,
+      openPhotos: library.openPhotos,
+      switchPhoto: library.switchPhoto,
+      removePhoto: library.removePhoto,
+      closeImage: library.closeAll,
       setAdjustment: (key, value) => dispatch({ type: "setAdjustment", key, value }),
       beginInteraction,
       endInteraction,
@@ -325,7 +274,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
       setHealSource: (source) => dispatch({ type: "setHealSource", source }),
       setHealOffset: (offset) => dispatch({ type: "setHealOffset", offset }),
     }),
-    [state, copiedLook, beginInteraction, endInteraction, cancelInteraction],
+    [state, copiedLook, library, beginInteraction, endInteraction, cancelInteraction],
   );
 
   return <EditorContext.Provider value={api}>{children}</EditorContext.Provider>;

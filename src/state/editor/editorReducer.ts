@@ -99,6 +99,9 @@ type Action =
       analysis: ImageAnalysis;
       edit: EditState;
       maskLayers?: MaskLayer[];
+      /** Undo history to bring back, for a photo that was open before and is open again. */
+      past?: Snapshot[];
+      future?: Snapshot[];
     }
   | { type: "closeImage" }
   | { type: "setAdjustment"; key: AdjustmentKey; value: number }
@@ -200,6 +203,8 @@ function reducer(state: State, action: Action): State {
         edit: action.edit,
         maskLayers: action.maskLayers ?? [],
         activeMaskLayerId: action.maskLayers?.[0]?.id ?? null,
+        past: action.past ?? [],
+        future: action.future ?? [],
         activeTool: "adjust",
       };
     case "closeImage":

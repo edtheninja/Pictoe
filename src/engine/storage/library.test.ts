@@ -4,6 +4,7 @@ import {
   clearAll,
   LEGACY_PHOTO_ID,
   loadActive,
+  loadAll,
   migrateLegacy,
   newPhotoId,
   photoKey,
@@ -11,7 +12,10 @@ import {
   readRecord,
   readThumbnail,
   removePhoto,
+  removeStored,
   saveActive,
+  saveAdded,
+  saveIndex,
   thumbKey,
   writeThumbnail,
   type SavedSession,
@@ -409,5 +413,133 @@ describe("newPhotoId", () => {
     expect(id).toMatch(/^[0-9a-f]{32}$/);
     expect(newPhotoId()).not.toBe(id);
     vi.unstubAllGlobals();
+  });
+});
+
+describe("several photos: loadAll, saveAdded, saveIndex, removeStored", () => {
+  const rec = (id: string, name = `${id}.jpg`) => ({ ...photo(name), id });
+  /** A saved library of the given photos, `open` being the one the index says was open. */
+  const library = async (ids: string[], open = ids[0]!) => {
+    const db = memoryKv();
+    for (const id of ids) await saveActive(db.kv, id, photo(`${id}.jpg`));
+    await saveIndex(db.kv, ids, open);
+    return db;
+  };
+
+  it("loadAll gives every photo in strip order, and names the one that was open", async () => {
+    const db = await library(["a", "b", "c"], "b");
+    const loaded = await loadAll(db.kv);
+    expect(loaded?.records.map((r) => r.id)).toEqual(["a", "b", "c"]);
+    expect(loaded?.records.map((r) => r.name)).toEqual(["a.jpg", "b.jpg", "c.jpg"]);
+    expect(loaded?.activeId).toBe("b");
+  });
+
+  it("loadAll is empty when nothing was saved", async () => {
+    expect(await loadAll(memoryKv().kv)).toBeNull();
+  });
+
+  it("loadAll leaves out a photo that can't be read instead of losing the others", async () => {
+    const db = await library(["a", "b", "c"], "a");
+    db.data.set(photoKey("b"), { name: "no image in this one" });
+    const loaded = await loadAll(db.kv);
+    expect(loaded?.records.map((r) => r.id)).toEqual(["a", "c"]);
+    expect(loaded?.activeId).toBe("a");
+  });
+
+  it("loadAll opens the next readable photo when the open one is damaged", async () => {
+    const db = await library(["a", "b", "c"], "a");
+    db.data.delete(photoKey("a"));
+    const loaded = await loadAll(db.kv);
+    expect(loaded?.records.map((r) => r.id)).toEqual(["b", "c"]);
+    expect(loaded?.activeId).toBe("b");
+  });
+
+  it("loadAll moves an old single saved photo in, as a library of one", async () => {
+    const db = withLegacy({ ...photo("old.jpg") });
+    const loaded = await loadAll(db.kv);
+    expect(loaded?.records).toHaveLength(1);
+    expect(loaded?.records[0]?.id).toBe(LEGACY_PHOTO_ID);
+    expect(loaded?.activeId).toBe(LEGACY_PHOTO_ID);
+    expect(db.data.has("current")).toBe(false);
+  });
+
+  it("loadAll still opens an old photo that could not be moved, from where it is", async () => {
+    const db = withLegacy({ ...photo("old.jpg") });
+    const failing = memoryKv({
+      failOn: (op, key) => (op === "put" && key === "meta" ? new Error("no") : null),
+    });
+    failing.data.set("current", db.data.get("current"));
+    const loaded = await loadAll(failing.kv);
+    expect(loaded?.records.map((r) => r.name)).toEqual(["old.jpg"]);
+    expect(failing.data.has("current")).toBe(true);
+  });
+
+  it("saveAdded writes each photo and then the index, in the order given", async () => {
+    const db = memoryKv();
+    await saveActive(db.kv, "a", photo("a.jpg"));
+    db.log.length = 0;
+    const result = await saveAdded(db.kv, [rec("b"), rec("c")], ["a", "b", "c"], "a");
+    expect(result).toEqual({ ok: true });
+    expect(db.log.filter((entry) => entry.startsWith("put"))).toEqual([
+      "put photo:b",
+      "put photo:c",
+      "put meta",
+    ]);
+    expect(await readMeta(db.kv)).toEqual({
+      libraryVersion: 1,
+      order: ["a", "b", "c"],
+      activeId: "a",
+    });
+  });
+
+  it("saveAdded does not touch photos that were already saved", async () => {
+    const db = await library(["a"]);
+    db.log.length = 0;
+    await saveAdded(db.kv, [rec("b")], ["a", "b"], "a");
+    expect(db.log).not.toContain("put photo:a");
+  });
+
+  it("saveAdded takes back what it wrote, and leaves the index alone, when one photo can't be saved", async () => {
+    const db = memoryKv({
+      failOn: (op, key) => (op === "put" && key === "photo:c" ? quotaError() : null),
+    });
+    await saveActive(db.kv, "a", photo("a.jpg"));
+    const before = await readMeta(db.kv);
+    const result = await saveAdded(db.kv, [rec("b"), rec("c")], ["a", "b", "c"], "a");
+    expect(result).toEqual({ ok: false, reason: "quota" });
+    expect(photoKeys(db.data)).toEqual(["photo:a"]);
+    expect(await readMeta(db.kv)).toEqual(before);
+  });
+
+  it("saveAdded reports a failure to write the index", async () => {
+    const db = memoryKv({
+      failOn: (op, key) => (op === "put" && key === "meta" ? new Error("no") : null),
+    });
+    expect(await saveAdded(db.kv, [rec("b")], ["b"], "b")).toEqual({ ok: false, reason: "failed" });
+  });
+
+  it("saveIndex writes each photo once, and tidies an old saved photo away", async () => {
+    const db = memoryKv();
+    db.data.set("current", { ...photo() });
+    await saveIndex(db.kv, ["a", "b", "a"], "b");
+    expect(await readMeta(db.kv)).toEqual({ libraryVersion: 1, order: ["a", "b"], activeId: "b" });
+    expect(db.data.has("current")).toBe(false);
+  });
+
+  it("removeStored deletes the photo and its thumbnail and writes the index as the caller has it", async () => {
+    const db = await library(["a", "b", "c"], "b");
+    await writeThumbnail(db.kv, "b", new Blob(["t"]));
+    const result = await removeStored(db.kv, "b", ["a", "b", "c"], "c");
+    expect(result).toEqual({ ok: true });
+    expect(photoKeys(db.data)).toEqual(["photo:a", "photo:c"]);
+    expect(db.data.has(thumbKey("b"))).toBe(false);
+    expect(await readMeta(db.kv)).toEqual({ libraryVersion: 1, order: ["a", "c"], activeId: "c" });
+  });
+
+  it("removeStored with the last photo leaves an empty index", async () => {
+    const db = await library(["a"]);
+    await removeStored(db.kv, "a", ["a"], null);
+    expect(photoKeys(db.data)).toEqual([]);
+    expect(await readMeta(db.kv)).toEqual({ libraryVersion: 1, order: [], activeId: null });
   });
 });

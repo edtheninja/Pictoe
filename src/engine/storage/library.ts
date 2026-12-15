@@ -283,6 +283,98 @@ export async function saveActive(kv: Kv, id: string, session: SavedSession): Pro
   }
 }
 
+/**
+ * Writes the index: which photos there are, in what order, and which is open. An old single saved
+ * photo is stale once the index exists, so tidying it away is best effort.
+ */
+export async function saveIndex(
+  kv: Kv,
+  order: readonly string[],
+  activeId: string | null,
+): Promise<SaveResult> {
+  try {
+    await writeMeta(kv, { libraryVersion: LIBRARY_VERSION, order: [...new Set(order)], activeId });
+    await kv.delete(LEGACY_KEY).catch(() => {});
+    return { ok: true };
+  } catch (error) {
+    console.warn("[pictoe] could not update the library index:", error);
+    return { ok: false, reason: isQuota(error) ? "quota" : "failed" };
+  }
+}
+
+/**
+ * Saves photos that were just added, then the index that names them. If one can't be saved, the
+ * ones already written by this call are taken back, so a failed add leaves no orphan records
+ * behind (records the index doesn't know about take up room and are never shown).
+ */
+export async function saveAdded(
+  kv: Kv,
+  records: readonly LibraryRecord[],
+  order: readonly string[],
+  activeId: string | null,
+): Promise<SaveResult> {
+  const written: string[] = [];
+  for (const record of records) {
+    const result = await writeRecord(kv, record);
+    if (!result.ok) {
+      await Promise.allSettled(written.map((id) => kv.delete(photoKey(id))));
+      return result;
+    }
+    written.push(record.id);
+  }
+  return saveIndex(kv, order, activeId);
+}
+
+/**
+ * Removes one photo and its thumbnail, then writes the index as the caller now has it (the order
+ * without this photo, and whichever photo is open next).
+ */
+export async function removeStored(
+  kv: Kv,
+  id: string,
+  order: readonly string[],
+  activeId: string | null,
+): Promise<SaveResult> {
+  await Promise.allSettled([kv.delete(photoKey(id)), kv.delete(thumbKey(id))]);
+  return saveIndex(
+    kv,
+    order.filter((other) => other !== id),
+    activeId,
+  );
+}
+
+export type LoadedLibrary = {
+  /** Every photo that could be read, in strip order. */
+  records: LibraryRecord[];
+  /** The one that was open (always one of `records`). */
+  activeId: string;
+};
+
+/**
+ * Every saved photo, ready to put back in the library, with the one that was open named. Built
+ * on loadActive, so it moves an old single saved photo in first and keeps all its fallbacks;
+ * photos that can't be read are left out rather than stopping the others from opening.
+ */
+export async function loadAll(
+  kv: Kv,
+  makeId: () => string = legacyId,
+): Promise<LoadedLibrary | null> {
+  const active = await loadActive(kv, makeId);
+  if (!active) return null;
+  const meta = (await readMeta(kv)) ?? (await rebuildMeta(kv));
+  const records: LibraryRecord[] = [];
+  for (const id of meta?.order ?? []) {
+    if (id === active.id) records.push(active.record);
+    else {
+      const record = await readRecord(kv, id);
+      if (record) records.push(record);
+    }
+  }
+  // The open photo might not be in the index (an old saved photo opened where it is).
+  if (!records.some((r) => r.id === active.id)) records.unshift(active.record);
+  return { records, activeId: active.id };
+}
+
 /** Removes everything: every photo, every thumbnail, the index, and any old single saved photo. */
 export async function clearAll(kv: Kv): Promise<void> {
   const keys = await kv.keys();
@@ -337,3 +429,22 @@ export const saveActivePhoto = (id: string, session: SavedSession) =>
   withStore<SaveResult>({ ok: false, reason: "failed" }, (kv) => saveActive(kv, id, session));
 
 export const clearLibraryStorage = () => withStore<void>(undefined, (kv) => clearAll(kv));
+
+export const loadLibraryPhotos = () => withStore<LoadedLibrary | null>(null, (kv) => loadAll(kv));
+
+export const saveAddedPhotos = (
+  records: readonly LibraryRecord[],
+  order: readonly string[],
+  activeId: string | null,
+) =>
+  withStore<SaveResult>({ ok: false, reason: "failed" }, (kv) =>
+    saveAdded(kv, records, order, activeId),
+  );
+
+export const saveLibraryIndex = (order: readonly string[], activeId: string | null) =>
+  withStore<SaveResult>({ ok: false, reason: "failed" }, (kv) => saveIndex(kv, order, activeId));
+
+export const removeStoredPhoto = (id: string, order: readonly string[], activeId: string | null) =>
+  withStore<SaveResult>({ ok: false, reason: "failed" }, (kv) =>
+    removeStored(kv, id, order, activeId),
+  );

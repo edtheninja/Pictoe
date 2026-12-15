@@ -1,6 +1,6 @@
 # Multi-image library / filmstrip: design
 
-Status: **proposed, 13 Dec 2026.** Roadmap: M10, FR-81 in the PRD. Nothing here is built yet.
+Status: **slices 1 and 2 built (15 Dec 2026); slices 3 and 4 not yet.** Roadmap: M10, FR-81 in the PRD.
 
 This document says what the filmstrip is, how it fits the code that exists today, and how to build it
 in slices that each leave the app working. Section 2 lists the decisions I need from you, each with the
@@ -236,6 +236,33 @@ Guided by the product principles: the image is the protagonist; complexity appea
 
 Real-device checks (Safari and iPhone: storage limits, sheet behaviour) remain yours to run, as with
 the other milestones.
+
+### Slice 2 notes (15 Dec 2026)
+
+Decisions made while building it, so the design stays true to the code:
+
+- **Where the wiring lives.** `src/state/library/usePhotoLibrary.ts`, called from `EditorProvider`.
+  The switch steps (flush, load, swap, latest wins) are a pure module, `photoSwitch.ts`, so the
+  rules are tested with a fake loader.
+- **Flush happens twice on purpose.** Once when the switch starts (so a crash while the next photo
+  decodes loses nothing), and once at the swap, from the editor's state at that moment (so work
+  done while the next photo was opening is kept).
+- **Adding keeps the open photo open.** Only the first photo into an empty editor opens; photos
+  added later are kept beside it. All chosen photos are written to storage at once, with the
+  index, so the order is the order they were chosen in.
+- **Removing the open photo opens its neighbour first,** and only then deletes it. If the
+  neighbour can't be opened, nothing is removed and the person is told.
+- **Undo history is per photo and in memory only** (D4): `restoreSession` now accepts it.
+- **The header has an "Add photos" icon button even with one photo.** Section 5 asks for it; it is
+  the only new chrome with one photo.
+- **A photo removed while it is opening is not opened.** A save that was already waiting when a
+  photo is removed is skipped (`isRemoved`); that race is too narrow to trigger from a browser
+  test, so it is guarded in code only.
+- **Old object URLs are released a second after a switch,** not at once, so nothing still drawing
+  the old photo loses it.
+- **Known limit:** on load, every saved photo's record is read (a Blob handle where the browser
+  stores Blobs, the full bytes where it can't, as in some private windows). With 50 large photos
+  in such a browser that is a lot of memory. Slice 4 can read records lazily if it matters.
 
 ## 8. What I could not check from here
 

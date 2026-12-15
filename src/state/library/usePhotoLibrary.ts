@@ -1,0 +1,469 @@
+/**
+ * Ties the list of photos (libraryReducer) to the editor, which still means "the photo that is
+ * open". Adding, switching, removing and putting everything back after a reload all live here.
+ * See docs/filmstrip-design.md, sections 4.1 to 4.4.
+ *
+ * Only one photo is ever decoded and open. Every other photo is a Blob in the library (and in
+ * storage); switching swaps which one the editor holds.
+ */
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  type Dispatch,
+  type MutableRefObject,
+} from "react";
+import type { EditorAction, EditorState, HistorySnapshot } from "@/state/editor/editorReducer";
+import {
+  DEFAULT_EDIT_STATE,
+  type EditState,
+  type ImageAnalysis,
+  type MaskLayer,
+  type SourceImage,
+} from "@/types/editor";
+import { analyzeImage } from "@/engine/image/analyze";
+import { ImageLoadError, loadImageFile } from "@/engine/image/load";
+import { frameOf, migrateLegacyLayers } from "@/engine/image/maskSpace";
+import {
+  clearLibraryStorage,
+  loadLibraryPhotos,
+  removeStoredPhoto,
+  saveActivePhoto,
+  saveAddedPhotos,
+  saveLibraryIndex,
+  type LibraryRecord,
+  type SavedSession,
+} from "@/engine/storage/library";
+import { normalizeSession } from "@/engine/storage/sessionSchema";
+import { describeAddProblems as addProblemsFor } from "./addProblems";
+import {
+  fromNew,
+  initialLibraryState,
+  isEditedWorking,
+  libraryReducer,
+  libraryRoom,
+  MAX_LIBRARY_PHOTOS,
+  neighbourAfterRemoval,
+  type LibraryAction,
+  type LibraryPhoto,
+  type LibraryState,
+  type NewPhoto,
+} from "./libraryReducer";
+import { idFor, rememberId } from "./photoIds";
+import { createPhotoSwitcher } from "./photoSwitch";
+
+/** What the rest of the app needs to know about each photo. */
+export type PhotoSummary = {
+  id: string;
+  name: string;
+  /** The edit differs from the default, or the photo has local areas. */
+  edited: boolean;
+  /** This is the photo that is open. */
+  active: boolean;
+};
+
+export type OpenPhotosResult = {
+  /** How many of the chosen photos were added. */
+  added: number;
+  /** Something to tell the person when not every photo was added; null when all were. */
+  problem: string | null;
+};
+
+/** A photo decoded and ready to hand to the editor. */
+type Opened = {
+  source: SourceImage;
+  analysis: ImageAnalysis;
+  url: string;
+  edit: EditState;
+  maskLayers: MaskLayer[];
+  past: HistorySnapshot[];
+  future: HistorySnapshot[];
+};
+
+/** How long an old photo's address is kept after a switch, so nothing still drawing it breaks. */
+const RELEASE_AFTER_MS = 1000;
+
+function decodeBlob(blob: Blob): Promise<{ element: HTMLImageElement; url: string }> {
+  const url = URL.createObjectURL(blob);
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve({ element: img, url });
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error("the photo could not be decoded"));
+    };
+    img.src = url;
+  });
+}
+
+function releaseLater(source: SourceImage | null | undefined) {
+  const src = source?.element.src;
+  if (src && src.startsWith("blob:")) {
+    window.setTimeout(() => URL.revokeObjectURL(src), RELEASE_AFTER_MS);
+  }
+}
+
+/** What is saved for a photo: the original and its work. */
+function sessionOf(
+  state: Pick<EditorState, "source" | "edit" | "maskLayers">,
+): SavedSession | null {
+  if (!state.source) return null;
+  return {
+    imageBlob: state.source.blob,
+    name: state.source.name,
+    type: state.source.type,
+    edit: state.edit,
+    maskLayers: state.maskLayers,
+    maskSpace: "source",
+  };
+}
+
+type Args = {
+  state: EditorState;
+  stateRef: MutableRefObject<EditorState>;
+  dispatch: Dispatch<EditorAction>;
+};
+
+export function usePhotoLibrary({ state, stateRef, dispatch }: Args) {
+  const [library, libraryDispatch] = useReducer(libraryReducer, initialLibraryState);
+  const libraryRef = useRef<LibraryState>(library);
+  libraryRef.current = library;
+
+  /** Applies an action to the library and keeps the ref in step at once, not after the next render. */
+  const act = useCallback((action: LibraryAction): LibraryState => {
+    const next = libraryReducer(libraryRef.current, action);
+    libraryRef.current = next;
+    libraryDispatch(action);
+    return next;
+  }, []);
+
+  /** Photos taken out of the library, so a late autosave can't bring one back. */
+  const removedIds = useRef(new Set<string>());
+  /** Photos whose areas were saved relative to the visible frame (very old saves); fixed on opening. */
+  const legacyMaskIds = useRef(new Set<string>());
+
+  const openEntry = useCallback(async (entry: LibraryPhoto): Promise<Opened> => {
+    const { element, url } = await decodeBlob(entry.blob);
+    try {
+      const source: SourceImage = {
+        element,
+        width: element.naturalWidth,
+        height: element.naturalHeight,
+        name: entry.name,
+        type: entry.type,
+        blob: entry.blob,
+      };
+      rememberId(source, entry.id);
+      return {
+        source,
+        analysis: analyzeImage(element),
+        url,
+        edit: entry.edit,
+        maskLayers: legacyMaskIds.current.has(entry.id)
+          ? migrateLegacyLayers(entry.maskLayers, frameOf(source.width, source.height, entry.edit))
+          : entry.maskLayers,
+        past: entry.past,
+        future: entry.future,
+      };
+    } catch (error) {
+      URL.revokeObjectURL(url);
+      throw error;
+    }
+  }, []);
+
+  const showOpened = useCallback(
+    (opened: Opened) => {
+      dispatch({
+        type: "restoreSession",
+        source: opened.source,
+        analysis: opened.analysis,
+        edit: opened.edit,
+        maskLayers: opened.maskLayers,
+        past: opened.past,
+        future: opened.future,
+      });
+    },
+    [dispatch],
+  );
+
+  // -------------------------------------------------------------------------------------------
+  // Switching
+
+  const switcher = useMemo(
+    () =>
+      createPhotoSwitcher<Opened>({
+        started: (id) => act({ type: "switchStarted", id }),
+        flush: async () => {
+          const session = sessionOf(stateRef.current);
+          if (session) await saveActivePhoto(idFor(stateRef.current.source!), session);
+        },
+        open: async (id) => {
+          const entry = libraryRef.current.photos.find((p) => p.id === id);
+          if (!entry) throw new Error("that photo is no longer in the library");
+          return openEntry(entry);
+        },
+        apply: (id, opened) => {
+          if (!libraryRef.current.photos.some((p) => p.id === id)) {
+            URL.revokeObjectURL(opened.url); // it was removed while it was opening
+            return;
+          }
+          // Taken now, not when the switch began: work done while the photo was opening counts.
+          const leaving = stateRef.current;
+          if (leaving.source) {
+            const leavingId = idFor(leaving.source);
+            act({
+              type: "updateWorking",
+              id: leavingId,
+              edit: leaving.edit,
+              maskLayers: leaving.maskLayers,
+              past: leaving.past,
+              future: leaving.future,
+            });
+            const session = sessionOf(leaving);
+            if (session) void saveActivePhoto(leavingId, session);
+          }
+          showOpened(opened);
+          const next = act({ type: "switchFinished", id });
+          void saveLibraryIndex(
+            next.photos.map((p) => p.id),
+            next.activeId,
+          );
+          releaseLater(leaving.source);
+        },
+        discard: (opened) => URL.revokeObjectURL(opened.url),
+        failed: (id, error) => {
+          console.warn("[pictoe] could not open the photo:", error);
+          const name = libraryRef.current.photos.find((p) => p.id === id)?.name;
+          act({ type: "switchFailed", id });
+          dispatch({
+            type: "setError",
+            error: `Pictoe couldn't open ${name ?? "this photo"}. It is still in your photos; the one you had open is unchanged.`,
+          });
+        },
+      }),
+    [act, dispatch, openEntry, showOpened, stateRef],
+  );
+
+  const switchPhoto = useCallback(
+    (id: string) => {
+      const lib = libraryRef.current;
+      if (!lib.photos.some((p) => p.id === id)) return;
+      if (id === lib.activeId) {
+        // Asking for the photo that is already open cancels a switch on its way elsewhere.
+        switcher.cancel();
+        act({ type: "switchStarted", id });
+        return;
+      }
+      void switcher.switchTo(id);
+    },
+    [act, switcher],
+  );
+
+  // -------------------------------------------------------------------------------------------
+  // Adding
+
+  const openPhotos = useCallback(
+    async (files: readonly File[]): Promise<OpenPhotosResult> => {
+      if (files.length === 0) return { added: 0, problem: null };
+      const room = libraryRoom(libraryRef.current);
+      const chosen = files.slice(0, room);
+      const skipped = files.length - chosen.length;
+
+      const accepted: { file: File; source: SourceImage }[] = [];
+      const failures: string[] = [];
+      for (const file of chosen) {
+        try {
+          accepted.push({ file, source: await loadImageFile(file) });
+        } catch (error) {
+          failures.push(
+            error instanceof ImageLoadError
+              ? error.message
+              : "Pictoe couldn't process this image. Try another image or check its format.",
+          );
+        }
+      }
+
+      const problem = addProblemsFor({
+        chosen: files.length,
+        failures,
+        skipped,
+        limit: MAX_LIBRARY_PHOTOS,
+      });
+
+      // The first photo into an empty library is the one that opens; the rest are only kept, so
+      // only one photo is ever decoded and open.
+      const opensFirst = libraryRef.current.activeId === null && accepted.length > 0;
+      const added: NewPhoto[] = accepted.map(({ source }, index) => {
+        const id = idFor(source);
+        if (!(opensFirst && index === 0)) {
+          // Checked and measured, then let go: its pixels are decoded again when it is opened.
+          const src = source.element.src;
+          if (src.startsWith("blob:")) URL.revokeObjectURL(src);
+        }
+        return { id, name: source.name, type: source.type, blob: source.blob };
+      });
+
+      if (added.length > 0) {
+        if (opensFirst) {
+          const first = accepted[0]!.source;
+          dispatch({ type: "setSource", source: first, analysis: analyzeImage(first.element) });
+        }
+        const next = act({ type: "add", photos: added });
+        const records: LibraryRecord[] = added.map((photo) => ({
+          id: photo.id,
+          imageBlob: photo.blob,
+          name: photo.name,
+          type: photo.type,
+          edit: DEFAULT_EDIT_STATE,
+          maskLayers: [],
+          maskSpace: "source",
+        }));
+        void saveAddedPhotos(
+          records,
+          next.photos.map((p) => p.id),
+          next.activeId,
+        );
+      }
+      if (problem && (added.length > 0 || stateRef.current.source)) {
+        dispatch({ type: "setError", error: problem });
+      }
+      return { added: added.length, problem };
+    },
+    [act, dispatch, stateRef],
+  );
+
+  // -------------------------------------------------------------------------------------------
+  // Closing and removing
+
+  /** Everything goes: every photo in memory and in storage. The editor shows the import screen. */
+  const closeAll = useCallback(() => {
+    switcher.cancel();
+    releaseLater(stateRef.current.source);
+    act({ type: "clear" });
+    dispatch({ type: "closeImage" });
+    void clearLibraryStorage();
+  }, [act, dispatch, stateRef, switcher]);
+
+  const removePhoto = useCallback(
+    async (id: string) => {
+      const lib = libraryRef.current;
+      if (!lib.photos.some((p) => p.id === id)) return;
+      if (lib.photos.length === 1) {
+        closeAll();
+        return;
+      }
+
+      removedIds.current.add(id);
+      if (lib.pending === id) switcher.cancel(); // don't open a photo that is being removed
+
+      if (lib.activeId === id) {
+        // The neighbour opens first; only then is the photo let go, so a neighbour that can't be
+        // opened never leaves the editor showing a photo that is no longer in the library.
+        const outcome = await switcher.switchTo(neighbourAfterRemoval(lib.photos, id)!);
+        if (outcome === "failed" || libraryRef.current.activeId === id) {
+          removedIds.current.delete(id);
+          return;
+        }
+      }
+
+      const next = act({ type: "remove", id });
+      void removeStoredPhoto(
+        id,
+        next.photos.map((p) => p.id),
+        next.activeId,
+      );
+    },
+    [act, closeAll, switcher],
+  );
+
+  // -------------------------------------------------------------------------------------------
+  // Putting the library back after a reload
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const loaded = await loadLibraryPhotos();
+      if (!loaded || cancelled) return;
+
+      // Saves outlive the code that wrote them: fill in what older saves lack and repair what's
+      // invalid, so the rest of the editor can rely on complete, well-formed edits.
+      const photos: NewPhoto[] = [];
+      for (const record of loaded.records) {
+        const restored = normalizeSession(record);
+        if (!restored) continue;
+        if (restored.maskSpace !== "source") legacyMaskIds.current.add(record.id);
+        photos.push({
+          id: record.id,
+          name: record.name,
+          type: record.type,
+          blob: record.imageBlob,
+          edit: restored.edit,
+          maskLayers: restored.maskLayers,
+        });
+      }
+      if (photos.length === 0) return;
+
+      // Open the photo that was open; if it can't be decoded, the next one that can.
+      const order = [
+        ...photos.filter((p) => p.id === loaded.activeId),
+        ...photos.filter((p) => p.id !== loaded.activeId),
+      ];
+      for (const photo of order) {
+        try {
+          const opened = await openEntry(fromNew(photo));
+          // The person may have started on a photo while this was loading: don't replace theirs.
+          if (cancelled || libraryRef.current.photos.length > 0 || stateRef.current.source) {
+            URL.revokeObjectURL(opened.url);
+            return;
+          }
+          act({ type: "add", photos });
+          if (photo.id !== libraryRef.current.activeId) {
+            act({ type: "switchStarted", id: photo.id });
+            act({ type: "switchFinished", id: photo.id });
+          }
+          showOpened(opened);
+          return;
+        } catch (error) {
+          console.warn("[pictoe] could not restore a saved photo:", error);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [act, openEntry, showOpened, stateRef]);
+
+  // -------------------------------------------------------------------------------------------
+  // What the rest of the app sees
+
+  const photos = useMemo<readonly PhotoSummary[]>(
+    () =>
+      library.photos.map((p) => ({
+        id: p.id,
+        name: p.name,
+        active: p.id === library.activeId,
+        // The open photo's work lives in the editor; every other photo's was saved when it was left.
+        edited:
+          p.id === library.activeId ? isEditedWorking(state.edit, state.maskLayers) : p.edited,
+      })),
+    [library.photos, library.activeId, state.edit, state.maskLayers],
+  );
+
+  // Stable, because the autosave effect depends on it: a new function each render would restart
+  // its 800 ms wait every time anything re-rendered.
+  const removeAndForget = useCallback((id: string) => void removePhoto(id), [removePhoto]);
+  const isRemoved = useCallback((id: string) => removedIds.current.has(id), []);
+
+  return {
+    photos,
+    switching: library.pending !== null,
+    openPhotos,
+    switchPhoto,
+    removePhoto: removeAndForget,
+    closeAll,
+    /** Whether a photo was taken out of the library (a late autosave must not bring it back). */
+    isRemoved,
+  };
+}

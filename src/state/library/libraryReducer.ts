@@ -95,7 +95,8 @@ export function neighbourAfterRemoval(photos: readonly LibraryPhoto[], id: strin
   return photos[at + 1]?.id ?? photos[at - 1]?.id ?? null;
 }
 
-function fromNew(photo: NewPhoto): LibraryPhoto {
+/** A library entry made from a new photo: its edit is the default unless it comes with one. */
+export function fromNew(photo: NewPhoto): LibraryPhoto {
   const edit = photo.edit ?? DEFAULT_EDIT_STATE;
   const maskLayers = photo.maskLayers ?? [];
   return {

@@ -6,7 +6,12 @@ import {
   editorReducer as reducer,
   type EditorState,
 } from "./editorReducer";
-import { DEFAULT_EDIT_STATE, type MaskStroke } from "@/types/editor";
+import {
+  DEFAULT_EDIT_STATE,
+  type ImageAnalysis,
+  type MaskStroke,
+  type SourceImage,
+} from "@/types/editor";
 import { defaultShape } from "@/engine/image/maskShapes";
 
 const fresh = (): EditorState => ({ ...editorInitialState });
@@ -839,5 +844,79 @@ describe("one history for edits and areas", () => {
     s = reducer(s, { type: "closeImage" });
     expect(s.past).toEqual([]);
     expect(s.future).toEqual([]);
+  });
+});
+
+describe("restoreSession (opening a photo that was open before)", () => {
+  const photo = (name: string): SourceImage => ({
+    element: {} as HTMLImageElement,
+    width: 800,
+    height: 600,
+    name,
+    type: "image/png",
+    blob: new Blob(["x"], { type: "image/png" }),
+  });
+  const analysis = {} as ImageAnalysis;
+  const open = (state: EditorState, name: string, extra: Record<string, unknown> = {}) =>
+    reducer(state, {
+      type: "restoreSession",
+      source: photo(name),
+      analysis,
+      edit: DEFAULT_EDIT_STATE,
+      ...extra,
+    });
+
+  /** A photo that has been worked on in every way a switch must not carry over. */
+  const messy = (): EditorState => {
+    let s = open(fresh(), "first.png");
+    s = withExposure(s, 30);
+    s = reducer(s, { type: "addMaskLayer" });
+    s = reducer(s, { type: "setViewport", viewport: { zoom: 3, panX: 10, panY: 20 } });
+    s = reducer(s, { type: "setTool", tool: "crop" });
+    s = reducer(s, { type: "setShowOriginal", value: true });
+    s = reducer(s, { type: "setError", error: "something" });
+    s = reducer(s, { type: "setHealSource", source: { x: 0.3, y: 0.4 } });
+    return reducer(s, { type: "setMaskMode", mode: "erase" });
+  };
+
+  it("leaves nothing of the photo that was open: it is the same as opening it on a fresh editor", () => {
+    const second = photo("second.png");
+    const args = {
+      type: "restoreSession" as const,
+      source: second,
+      analysis,
+      edit: DEFAULT_EDIT_STATE,
+    };
+    const afterWork = reducer(messy(), args);
+    const onFresh = reducer(fresh(), args);
+    // The whole state, not a selection of it: nothing of the earlier photo may be left behind.
+    expect(afterWork).toEqual(onFresh);
+  });
+
+  it("brings back the undo history it is given, so Undo works on a photo you returned to", () => {
+    const worked = withExposure(withExposure(open(fresh(), "a.png"), 10), 20);
+    const { past, future, edit, maskLayers } = worked;
+    const back = open(open(fresh(), "other.png"), "a.png", { edit, maskLayers, past, future });
+    expect(exposureOf(back)).toBe(20);
+    expect(canUndoState(back)).toBe(true);
+    expect(exposureOf(reducer(back, { type: "undo" }))).toBe(10);
+  });
+
+  it("brings back redo history too", () => {
+    const worked = reducer(withExposure(open(fresh(), "a.png"), 10), { type: "undo" });
+    const back = open(fresh(), "a.png", {
+      edit: worked.edit,
+      past: worked.past,
+      future: worked.future,
+    });
+    expect(canRedoState(back)).toBe(true);
+    expect(exposureOf(reducer(back, { type: "redo" }))).toBe(10);
+  });
+
+  it("starts with no history when none is given (a reload)", () => {
+    const back = open(messy(), "a.png");
+    expect(back.past).toEqual([]);
+    expect(back.future).toEqual([]);
+    expect(canUndoState(back)).toBe(false);
   });
 });

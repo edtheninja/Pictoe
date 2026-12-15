@@ -3,6 +3,7 @@ import { Canvas } from "@/components/canvas/Canvas";
 import { AdjustmentPanel } from "@/components/editor/AdjustmentPanel";
 import { EditorHeader } from "@/components/editor/EditorHeader";
 import { ImportScreen } from "@/components/editor/ImportScreen";
+import { PhotoList } from "@/components/editor/PhotoList";
 import { ToolDock } from "@/components/editor/ToolDock";
 import { CloudCutoutProvider } from "@/features/cloud/CloudCutoutContext";
 import { useKeyboardShortcuts } from "@/hooks/useKeyboardShortcuts";
@@ -38,6 +39,8 @@ function EditorShell() {
           {state.error}
         </div>
       )}
+
+      <PhotoList />
 
       {/* Below lg the tool panel is a sheet under the photo and the canvas takes the space that is
           left; from lg up it is a side column. Either way the panel never covers the image. */}
