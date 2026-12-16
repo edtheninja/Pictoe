@@ -68,6 +68,12 @@ type EditorApi = {
   switchPhoto: (id: string) => void;
   /** Takes a photo out of the library for good. Removing the open photo opens its neighbour first. */
   removePhoto: (id: string) => void;
+  /** Moves a photo to a place in the strip; gives its new place, or null if it didn't move. */
+  reorderPhoto: (id: string, toIndex: number) => number | null;
+  /** Moves a photo one place earlier or later; gives its new place, or null if it can't move. */
+  movePhoto: (id: string, delta: -1 | 1) => number | null;
+  /** What to tell the person about whether their photos are being kept; null when all is well. */
+  storageNote: string | null;
   /** Closes everything and deletes every saved photo: back to the import screen. */
   closeImage: () => void;
   /** live drag: updates value without touching history */
@@ -163,7 +169,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const library = usePhotoLibrary({ state, stateRef, dispatch });
-  const { isRemoved } = library;
+  const { isRemoved, reportSave } = library;
 
   // Autosave, debounced — avoids writing to IndexedDB on every slider frame.
   const saveTimeoutRef = useRef<number | undefined>(undefined);
@@ -187,7 +193,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
         edit: state.edit,
         maskLayers: state.maskLayers,
         maskSpace: "source",
-      });
+      }).then(reportSave);
     }, 800);
 
     return () => {
@@ -195,7 +201,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
         window.clearTimeout(saveTimeoutRef.current);
       }
     };
-  }, [state.source, state.edit, state.maskLayers, isRemoved]);
+  }, [state.source, state.edit, state.maskLayers, isRemoved, reportSave]);
 
   const api = useMemo<EditorApi>(
     () => ({
@@ -209,6 +215,9 @@ export function EditorProvider({ children }: { children: ReactNode }) {
       openPhotos: library.openPhotos,
       switchPhoto: library.switchPhoto,
       removePhoto: library.removePhoto,
+      reorderPhoto: library.reorderPhoto,
+      movePhoto: library.movePhoto,
+      storageNote: library.storageNote,
       closeImage: library.closeAll,
       setAdjustment: (key, value) => dispatch({ type: "setAdjustment", key, value }),
       beginInteraction,

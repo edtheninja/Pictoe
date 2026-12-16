@@ -11,7 +11,7 @@ import {
 import { useEditor } from "@/state/editor/EditorContext";
 import { PhotoThumb } from "@/components/editor/PhotoThumb";
 import { useRemovePhoto } from "@/components/editor/useRemovePhoto";
-import { photoLabel } from "@/components/editor/filmstripKeys";
+import { movedAnnouncement, photoLabel } from "@/components/editor/filmstripKeys";
 
 /**
  * On a phone the photos are not a strip (the screen is already a header, the photo, the tool
@@ -20,11 +20,22 @@ import { photoLabel } from "@/components/editor/filmstripKeys";
  * has its own remove button, which asks first when the photo has edits.
  */
 export function PhotosSheet() {
-  const { photos, switchPhoto } = useEditor();
+  const { photos, switchPhoto, movePhoto } = useEditor();
   const { request, dialog } = useRemovePhoto();
   const [open, setOpen] = useState(false);
+  const [spoken, setSpoken] = useState("");
 
   if (photos.length < 2) return null;
+
+  const current = photos.find((p) => p.active);
+  const currentIndex = photos.findIndex((p) => p.active);
+  const move = (delta: -1 | 1) => {
+    if (!current) return;
+    const position = movePhoto(current.id, delta);
+    if (position !== null) setSpoken(movedAnnouncement(current.name, position, photos.length));
+  };
+  const moveButton =
+    "min-h-11 flex-1 rounded-md border border-border px-3 text-sm text-text-primary transition-colors hover:bg-surface disabled:opacity-40";
 
   return (
     <>
@@ -44,6 +55,27 @@ export function PhotosSheet() {
             <SheetTitle>Photos ({photos.length})</SheetTitle>
             <SheetDescription>Choose a photo to edit.</SheetDescription>
           </SheetHeader>
+          <div className="mt-4 flex gap-2">
+            <button
+              type="button"
+              disabled={currentIndex === 0}
+              onClick={() => move(-1)}
+              className={moveButton}
+            >
+              Move open photo earlier
+            </button>
+            <button
+              type="button"
+              disabled={currentIndex === photos.length - 1}
+              onClick={() => move(1)}
+              className={moveButton}
+            >
+              Move open photo later
+            </button>
+          </div>
+          <div role="status" className="sr-only">
+            {spoken}
+          </div>
           <ul className="mt-4 grid grid-cols-3 gap-3">
             {photos.map((photo) => (
               <li key={photo.id} className="relative">

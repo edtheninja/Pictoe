@@ -37,8 +37,10 @@ import {
   saveLibraryIndex,
   saveLibraryThumbnail,
   type LibraryRecord,
+  type SaveResult,
   type SavedSession,
 } from "@/engine/storage/library";
+import { readEstimate, requestPersistence } from "@/engine/storage/persistence";
 import { normalizeSession } from "@/engine/storage/sessionSchema";
 import { describeAddProblems as addProblemsFor } from "./addProblems";
 import {
@@ -56,6 +58,14 @@ import {
 } from "./libraryReducer";
 import { idFor, rememberId } from "./photoIds";
 import { createPhotoSwitcher } from "./photoSwitch";
+import {
+  afterRoomCheck,
+  afterSave,
+  INITIAL_STORAGE_STATUS,
+  isNearlyFull,
+  storageNote,
+  type StorageStatus,
+} from "./storageStatus";
 import { nextMissingThumbnail } from "./thumbnailQueue";
 
 /** What the rest of the app needs to know about each photo. */
@@ -148,6 +158,20 @@ export function usePhotoLibrary({ state, stateRef, dispatch }: Args) {
     return next;
   }, []);
 
+  const [storage, setStorage] = useState<StorageStatus>(INITIAL_STORAGE_STATUS);
+  const storageRef = useRef(storage);
+  storageRef.current = storage;
+  /** The result of saving a photo itself: a failure raises the note, a success lowers it. */
+  const trackRecord = useCallback(
+    (result: SaveResult) => setStorage((s) => afterSave(s, result, true)),
+    [],
+  );
+  /** The result of a small write (the index, a thumbnail): a failure raises the note, nothing lowers it. */
+  const trackOther = useCallback(
+    (result: SaveResult) => setStorage((s) => afterSave(s, result, false)),
+    [],
+  );
+
   /** Photos taken out of the library, so a late autosave can't bring one back. */
   const removedIds = useRef(new Set<string>());
   /** Photos whose areas were saved relative to the visible frame (very old saves); fixed on opening. */
@@ -164,9 +188,9 @@ export function usePhotoLibrary({ state, stateRef, dispatch }: Args) {
     (id: string, thumbnail: Blob) => {
       if (removedIds.current.has(id) || !libraryRef.current.photos.some((p) => p.id === id)) return;
       act({ type: "setThumbnail", id, thumbnail });
-      void saveLibraryThumbnail(id, thumbnail);
+      void saveLibraryThumbnail(id, thumbnail).then(trackOther);
     },
-    [act],
+    [act, trackOther],
   );
 
   const openEntry = useCallback(async (entry: LibraryPhoto): Promise<Opened> => {
@@ -222,7 +246,7 @@ export function usePhotoLibrary({ state, stateRef, dispatch }: Args) {
         started: (id) => act({ type: "switchStarted", id }),
         flush: async () => {
           const session = sessionOf(stateRef.current);
-          if (session) await saveActivePhoto(idFor(stateRef.current.source!), session);
+          if (session) trackRecord(await saveActivePhoto(idFor(stateRef.current.source!), session));
         },
         open: async (id) => {
           const entry = libraryRef.current.photos.find((p) => p.id === id);
@@ -247,7 +271,7 @@ export function usePhotoLibrary({ state, stateRef, dispatch }: Args) {
               future: leaving.future,
             });
             const session = sessionOf(leaving);
-            if (session) void saveActivePhoto(leavingId, session);
+            if (session) void saveActivePhoto(leavingId, session).then(trackRecord);
             // Its thumbnail shows the edit as it was left. The photo is read before this returns,
             // so letting it go below is safe.
             thumbEdits.current.set(leavingId, leaving.edit);
@@ -263,7 +287,7 @@ export function usePhotoLibrary({ state, stateRef, dispatch }: Args) {
           void saveLibraryIndex(
             next.photos.map((p) => p.id),
             next.activeId,
-          );
+          ).then(trackOther);
           releaseLater(leaving.source);
         },
         discard: (opened) => URL.revokeObjectURL(opened.url),
@@ -277,7 +301,7 @@ export function usePhotoLibrary({ state, stateRef, dispatch }: Args) {
           });
         },
       }),
-    [act, attachThumbnail, dispatch, openEntry, showOpened, stateRef],
+    [act, attachThumbnail, dispatch, openEntry, showOpened, stateRef, trackOther, trackRecord],
   );
 
   const switchPhoto = useCallback(
@@ -358,14 +382,14 @@ export function usePhotoLibrary({ state, stateRef, dispatch }: Args) {
           records,
           next.photos.map((p) => p.id),
           next.activeId,
-        );
+        ).then(trackRecord);
       }
       if (problem && (added.length > 0 || stateRef.current.source)) {
         dispatch({ type: "setError", error: problem });
       }
       return { added: added.length, problem };
     },
-    [act, dispatch, stateRef],
+    [act, dispatch, stateRef, trackRecord],
   );
 
   // -------------------------------------------------------------------------------------------
@@ -407,10 +431,75 @@ export function usePhotoLibrary({ state, stateRef, dispatch }: Args) {
         id,
         next.photos.map((p) => p.id),
         next.activeId,
-      );
+      ).then((result) => {
+        trackOther(result);
+        // If photos weren't being kept for lack of room, there is room now: try the open one again
+        // at once, so the note goes away without waiting for the next edit.
+        const session = sessionOf(stateRef.current);
+        if (storageRef.current.failure && session && stateRef.current.source) {
+          void saveActivePhoto(idFor(stateRef.current.source), session).then(trackRecord);
+        }
+      });
     },
-    [act, closeAll, switcher],
+    [act, closeAll, stateRef, switcher, trackOther, trackRecord],
   );
+
+  // -------------------------------------------------------------------------------------------
+  // Order
+
+  /** Moves a photo to a place in the strip and saves the order. Gives its new place, or null if it didn't move. */
+  const reorderPhoto = useCallback(
+    (id: string, toIndex: number): number | null => {
+      const before = libraryRef.current;
+      const next = act({ type: "reorder", id, toIndex });
+      if (next === before) return null;
+      void saveLibraryIndex(
+        next.photos.map((p) => p.id),
+        next.activeId,
+      ).then(trackOther);
+      return next.photos.findIndex((p) => p.id === id);
+    },
+    [act, trackOther],
+  );
+
+  /** Moves a photo one place earlier (-1) or later (+1). */
+  const movePhoto = useCallback(
+    (id: string, delta: -1 | 1): number | null => {
+      const at = libraryRef.current.photos.findIndex((p) => p.id === id);
+      return at < 0 ? null : reorderPhoto(id, at + delta);
+    },
+    [reorderPhoto],
+  );
+
+  // -------------------------------------------------------------------------------------------
+  // Keeping the photos
+
+  // Whether the stored photos are getting large, or the browser says its room is nearly used.
+  // Looked at whenever the number of photos changes (and once they have loaded).
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const photoBytes = libraryRef.current.photos.reduce((n, p) => n + p.blob.size, 0);
+      const estimate = photoBytes > 0 ? await readEstimate(navigator.storage) : {};
+      if (cancelled) return;
+      setStorage((s) =>
+        afterRoomCheck(s, { photoBytes, nearlyFull: isNearlyFull({ photoBytes, ...estimate }) }),
+      );
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [library.photos.length]);
+
+  // Ask the browser to keep the photos, once, when there are two or more: that is when losing them
+  // would hurt. It may say no; that is not shown.
+  const persistenceAsked = useRef(false);
+  useEffect(() => {
+    if (library.photos.length >= 2 && !persistenceAsked.current) {
+      persistenceAsked.current = true;
+      void requestPersistence(navigator.storage);
+    }
+  }, [library.photos.length]);
 
   // -------------------------------------------------------------------------------------------
   // Putting the library back after a reload
@@ -548,6 +637,12 @@ export function usePhotoLibrary({ state, stateRef, dispatch }: Args) {
     openPhotos,
     switchPhoto,
     removePhoto: removeAndForget,
+    reorderPhoto,
+    movePhoto,
+    /** What to tell the person about whether their photos are being kept; null when all is well. */
+    storageNote: storageNote(storage),
+    /** For the autosave, which lives beside the editor's state: say how a save of the open photo went. */
+    reportSave: trackRecord,
     closeAll,
     /** Whether a photo was taken out of the library (a late autosave must not bring it back). */
     isRemoved,

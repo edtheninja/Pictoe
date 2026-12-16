@@ -1,6 +1,6 @@
 # Multi-image library / filmstrip: design
 
-Status: **slices 1 to 3 built (15 Dec 2026); slice 4 not yet.** Roadmap: M10, FR-81 in the PRD.
+Status: **all four slices built (16 Dec 2026).** Roadmap: M10, FR-81 in the PRD.
 
 This document says what the filmstrip is, how it fits the code that exists today, and how to build it
 in slices that each leave the app working. Section 2 lists the decisions I need from you, each with the
@@ -287,6 +287,30 @@ Where the built strip differs from section 5, and why:
   one (including after Close photo). Adding photos, or the first photo opening, says nothing.
 - **Not done here:** the thumbnail does not show local areas or healing, and nothing in slice 3
   reorders photos (slice 4).
+
+### Slice 4 notes (16 Dec 2026)
+
+- **Three ways to move a photo, so dragging is never the only one:** drag with a mouse or pen; Shift
+  plus Left or Right on a focused thumbnail; or the two Move buttons beside the strip (in the
+  Photos sheet on a phone: "Move open photo earlier / later"). The buttons act on the open photo.
+  Each move is announced ("Moved beach.jpg to position 2 of 5") and the new order is saved.
+- **A finger can't drag,** because a finger on the strip is scrolling it. Touch screens use the
+  buttons. There is no auto-scroll while dragging near the strip's edge; the buttons cover long moves.
+- **The click that ends a drag is ignored,** so a photo that was dragged (even back to where it
+  was) is not opened by it.
+- **The storage note** is shown under the header, for one photo as well as several (a private window
+  that won't store photos is exactly when a person needs to know). A failed save of a photo raises
+  it; a successful save of a photo lowers it; a small write (the index, a thumbnail) can raise it but
+  never lowers it, because it succeeding says nothing about whether a photo would fit. Removing a
+  photo retries the open photo's save at once, so the note goes without waiting for another edit.
+- **The "nearly full" warning** looks at the size of the stored photos (400 MB) and at the browser's
+  own estimate (80% of the room it gives the site); whichever is reached first. It is looked at when
+  the number of photos changes.
+- **Persistent storage** is asked for once per page load, when there are two or more photos.
+- **Dropping files** works anywhere on the editing screen (the import screen has its own drop area).
+  Only a drag that carries files reacts.
+- **Not done:** reading saved records lazily on load (all records are still read; fine until a
+  library is large in a browser that can't store Blobs); batch export with each photo's own edits (D8).
 
 ## 8. What I could not check from here
 

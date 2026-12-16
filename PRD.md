@@ -146,7 +146,7 @@ User accounts · social features · collaboration · cloud galleries · template
 | ID | Requirement | P | Status |
 |---|---|---|---|
 | FR-80 | Restore the last image, its edits and its local areas after reload; closing an image explicitly clears the saved session; persistence failure never interrupts editing | P1 | ✅ |
-| FR-81 | Multi-image library / filmstrip | P2 | ⬜ |
+| FR-81 | Multi-image library / filmstrip | P2 | ✅ |
 
 ### J. Export
 | ID | Requirement | P | Status |

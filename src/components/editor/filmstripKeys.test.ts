@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { moveFocus, openedAnnouncement, photoLabel } from "./filmstripKeys";
+import { movedAnnouncement, moveFocus, openedAnnouncement, photoLabel } from "./filmstripKeys";
 
 const ids = ["a", "b", "c", "d"];
 
@@ -32,6 +32,10 @@ describe("moveFocus", () => {
 describe("spoken text", () => {
   it("announces which photo opened and where it is", () => {
     expect(openedAnnouncement("beach.jpg", 1, 5)).toBe("Opened beach.jpg, 2 of 5");
+  });
+
+  it("announces where a photo was moved to", () => {
+    expect(movedAnnouncement("beach.jpg", 0, 4)).toBe("Moved beach.jpg to position 1 of 4");
   });
 
   it("names a photo, adding 'edited' only when it has been", () => {

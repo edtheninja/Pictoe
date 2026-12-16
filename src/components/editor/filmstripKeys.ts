@@ -26,3 +26,8 @@ export function openedAnnouncement(name: string, index: number, total: number): 
 export function photoLabel(photo: { name: string; edited: boolean }): string {
   return photo.edited ? `${photo.name}, edited` : photo.name;
 }
+
+/** What a screen reader says after a photo is moved. `index` counts from 0. */
+export function movedAnnouncement(name: string, index: number, total: number): string {
+  return `Moved ${name} to position ${index + 1} of ${total}`;
+}

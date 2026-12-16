@@ -3,8 +3,10 @@ import { Canvas } from "@/components/canvas/Canvas";
 import { AdjustmentPanel } from "@/components/editor/AdjustmentPanel";
 import { EditorHeader } from "@/components/editor/EditorHeader";
 import { ImportScreen } from "@/components/editor/ImportScreen";
+import { DropToAdd } from "@/components/editor/DropToAdd";
 import { Filmstrip } from "@/components/editor/Filmstrip";
 import { PhotoAnnouncer } from "@/components/editor/PhotoAnnouncer";
+import { StorageNote } from "@/components/editor/StorageNote";
 import { ToolDock } from "@/components/editor/ToolDock";
 import { CloudCutoutProvider } from "@/features/cloud/CloudCutoutContext";
 import { useKeyboardShortcuts } from "@/hooks/useKeyboardShortcuts";
@@ -32,7 +34,7 @@ function EditorShell() {
   }
 
   return (
-    <div className="flex h-screen flex-col bg-canvas text-text-primary">
+    <DropToAdd className="flex h-screen flex-col bg-canvas text-text-primary">
       <EditorHeader />
 
       {state.error && (
@@ -40,6 +42,8 @@ function EditorShell() {
           {state.error}
         </div>
       )}
+
+      <StorageNote />
 
       {/* Below lg the tool panel is a sheet under the photo and the canvas takes the space that is
           left; from lg up it is a side column. Either way the panel never covers the image. */}
@@ -53,6 +57,6 @@ function EditorShell() {
       <Filmstrip />
       <ToolDock />
       <PhotoAnnouncer />
-    </div>
+    </DropToAdd>
   );
 }
