@@ -343,9 +343,25 @@ export async function removeStored(
   );
 }
 
+/**
+ * Saves a photo's thumbnail. A thumbnail for a photo that is not saved (it was just removed) is
+ * not written, so a late thumbnail can't leave a record behind that nothing will ever show or delete.
+ */
+export async function saveThumbnail(kv: Kv, id: string, thumbnail: Blob): Promise<SaveResult> {
+  try {
+    if (!(await kv.keys()).includes(photoKey(id))) return { ok: true };
+    await writeThumbnail(kv, id, thumbnail);
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, reason: isQuota(error) ? "quota" : "failed" };
+  }
+}
+
 export type LoadedLibrary = {
   /** Every photo that could be read, in strip order. */
   records: LibraryRecord[];
+  /** The saved thumbnails there are, by photo id. A photo without one gets one made for it. */
+  thumbnails: Map<string, Blob>;
   /** The one that was open (always one of `records`). */
   activeId: string;
 };
@@ -372,7 +388,14 @@ export async function loadAll(
   }
   // The open photo might not be in the index (an old saved photo opened where it is).
   if (!records.some((r) => r.id === active.id)) records.unshift(active.record);
-  return { records, activeId: active.id };
+
+  // A thumbnail that can't be read is simply absent: it is only a picture of the photo.
+  const thumbnails = new Map<string, Blob>();
+  for (const { id } of records) {
+    const thumbnail = await readThumbnail(kv, id).catch(() => null);
+    if (thumbnail) thumbnails.set(id, thumbnail);
+  }
+  return { records, thumbnails, activeId: active.id };
 }
 
 /** Removes everything: every photo, every thumbnail, the index, and any old single saved photo. */
@@ -448,3 +471,6 @@ export const removeStoredPhoto = (id: string, order: readonly string[], activeId
   withStore<SaveResult>({ ok: false, reason: "failed" }, (kv) =>
     removeStored(kv, id, order, activeId),
   );
+
+export const saveLibraryThumbnail = (id: string, thumbnail: Blob) =>
+  withStore<SaveResult>({ ok: false, reason: "failed" }, (kv) => saveThumbnail(kv, id, thumbnail));

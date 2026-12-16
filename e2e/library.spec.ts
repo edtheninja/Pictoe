@@ -10,6 +10,9 @@ import { IMAGE, makePng, openTestPhoto } from "./helpers";
 const slider = (page: Page, name: string) => page.getByRole("slider", { name });
 
 /** What is in the database, as the page sees it. */
+/** The saved keys without the thumbnails, which are made a little after the photo is saved. */
+const withoutThumbnails = (keys: string[]) => keys.filter((k) => !k.startsWith("thumb:"));
+
 const database = (page: Page) =>
   page.evaluate(
     () =>
@@ -83,7 +86,9 @@ test.describe("photo storage", () => {
       .toBe(0);
     const { keys, meta } = await database(page);
     const photos = keys.filter((k) => k.startsWith("photo:"));
-    expect(keys.filter((k) => !k.startsWith("photo:"))).toEqual(["meta"]);
+    expect(keys.filter((k) => !k.startsWith("photo:") && !k.startsWith("thumb:"))).toEqual([
+      "meta",
+    ]);
     expect(photos).toHaveLength(1);
     expect(meta).toMatchObject({
       libraryVersion: 1,
@@ -95,7 +100,8 @@ test.describe("photo storage", () => {
     await page.reload({ waitUntil: "networkidle" });
     await expect(page.locator(IMAGE)).toBeVisible();
     await expect(slider(page, "Exposure")).toHaveAttribute("aria-valuenow", "40");
-    expect((await database(page)).keys).toEqual(["meta", photos[0]!]);
+    // (A thumbnail is saved beside each photo too; filmstrip.spec.ts covers those.)
+    expect(withoutThumbnails((await database(page)).keys)).toEqual(["meta", photos[0]!]);
   });
 
   test("a new photo and its edits are saved under its own id, and restored after a reload", async ({
@@ -109,7 +115,8 @@ test.describe("photo storage", () => {
         timeout: 10_000,
       })
       .toBe(1);
-    const { keys, meta } = await database(page);
+    const { keys: allKeys, meta } = await database(page);
+    const keys = withoutThumbnails(allKeys);
     expect(keys.sort()).toEqual(["meta", keys.find((k) => k.startsWith("photo:"))!].sort());
     expect((meta as { activeId: string }).activeId).toBe(
       keys.find((k) => k.startsWith("photo:"))!.slice("photo:".length),

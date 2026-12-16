@@ -12,6 +12,7 @@ import {
   useMemo,
   useReducer,
   useRef,
+  useState,
   type Dispatch,
   type MutableRefObject,
 } from "react";
@@ -25,6 +26,7 @@ import {
 } from "@/types/editor";
 import { analyzeImage } from "@/engine/image/analyze";
 import { ImageLoadError, loadImageFile } from "@/engine/image/load";
+import { thumbnailFromBlob, thumbnailFromElement } from "@/engine/image/thumbnail";
 import { frameOf, migrateLegacyLayers } from "@/engine/image/maskSpace";
 import {
   clearLibraryStorage,
@@ -33,6 +35,7 @@ import {
   saveActivePhoto,
   saveAddedPhotos,
   saveLibraryIndex,
+  saveLibraryThumbnail,
   type LibraryRecord,
   type SavedSession,
 } from "@/engine/storage/library";
@@ -53,6 +56,7 @@ import {
 } from "./libraryReducer";
 import { idFor, rememberId } from "./photoIds";
 import { createPhotoSwitcher } from "./photoSwitch";
+import { nextMissingThumbnail } from "./thumbnailQueue";
 
 /** What the rest of the app needs to know about each photo. */
 export type PhotoSummary = {
@@ -62,6 +66,8 @@ export type PhotoSummary = {
   edited: boolean;
   /** This is the photo that is open. */
   active: boolean;
+  /** A small picture of the photo as edited, once there is one. */
+  thumbnail: Blob | null;
 };
 
 export type OpenPhotosResult = {
@@ -84,6 +90,9 @@ type Opened = {
 
 /** How long an old photo's address is kept after a switch, so nothing still drawing it breaks. */
 const RELEASE_AFTER_MS = 1000;
+
+/** How long an edit has to stand still before the open photo's thumbnail is redrawn. */
+const THUMBNAIL_DELAY_MS = 1000;
 
 function decodeBlob(blob: Blob): Promise<{ element: HTMLImageElement; url: string }> {
   const url = URL.createObjectURL(blob);
@@ -143,6 +152,22 @@ export function usePhotoLibrary({ state, stateRef, dispatch }: Args) {
   const removedIds = useRef(new Set<string>());
   /** Photos whose areas were saved relative to the visible frame (very old saves); fixed on opening. */
   const legacyMaskIds = useRef(new Set<string>());
+
+  /**
+   * The edit each photo's thumbnail was made from. A thumbnail is made again only when the photo's
+   * edit is no longer that one, so opening a photo never makes one for nothing.
+   */
+  const thumbEdits = useRef(new Map<string, EditState>());
+
+  /** Puts a thumbnail on a photo and saves it, unless the photo has been taken out meanwhile. */
+  const attachThumbnail = useCallback(
+    (id: string, thumbnail: Blob) => {
+      if (removedIds.current.has(id) || !libraryRef.current.photos.some((p) => p.id === id)) return;
+      act({ type: "setThumbnail", id, thumbnail });
+      void saveLibraryThumbnail(id, thumbnail);
+    },
+    [act],
+  );
 
   const openEntry = useCallback(async (entry: LibraryPhoto): Promise<Opened> => {
     const { element, url } = await decodeBlob(entry.blob);
@@ -223,6 +248,15 @@ export function usePhotoLibrary({ state, stateRef, dispatch }: Args) {
             });
             const session = sessionOf(leaving);
             if (session) void saveActivePhoto(leavingId, session);
+            // Its thumbnail shows the edit as it was left. The photo is read before this returns,
+            // so letting it go below is safe.
+            thumbEdits.current.set(leavingId, leaving.edit);
+            void thumbnailFromElement(
+              leaving.source.element,
+              leaving.source.width,
+              leaving.source.height,
+              leaving.edit,
+            ).then((thumbnail) => thumbnail && attachThumbnail(leavingId, thumbnail));
           }
           showOpened(opened);
           const next = act({ type: "switchFinished", id });
@@ -243,7 +277,7 @@ export function usePhotoLibrary({ state, stateRef, dispatch }: Args) {
           });
         },
       }),
-    [act, dispatch, openEntry, showOpened, stateRef],
+    [act, attachThumbnail, dispatch, openEntry, showOpened, stateRef],
   );
 
   const switchPhoto = useCallback(
@@ -401,6 +435,7 @@ export function usePhotoLibrary({ state, stateRef, dispatch }: Args) {
           blob: record.imageBlob,
           edit: restored.edit,
           maskLayers: restored.maskLayers,
+          thumbnail: loaded.thumbnails.get(record.id) ?? null,
         });
       }
       if (photos.length === 0) return;
@@ -419,6 +454,8 @@ export function usePhotoLibrary({ state, stateRef, dispatch }: Args) {
             return;
           }
           act({ type: "add", photos });
+          // A saved thumbnail was made from the saved edit.
+          for (const p of photos) if (p.thumbnail && p.edit) thumbEdits.current.set(p.id, p.edit);
           if (photo.id !== libraryRef.current.activeId) {
             act({ type: "switchStarted", id: photo.id });
             act({ type: "switchFinished", id: photo.id });
@@ -436,6 +473,54 @@ export function usePhotoLibrary({ state, stateRef, dispatch }: Args) {
   }, [act, openEntry, showOpened, stateRef]);
 
   // -------------------------------------------------------------------------------------------
+  // Thumbnails
+
+  const [thumbTick, setThumbTick] = useState(0);
+  const thumbBusy = useRef(false);
+  /** Photos a thumbnail was already tried for, so one that can't make one isn't retried forever. */
+  const thumbTried = useRef(new Set<string>());
+
+  // Photos that have none (just added, or saved before thumbnails existed) get one, one at a time.
+  useEffect(() => {
+    if (thumbBusy.current) return;
+    const id = nextMissingThumbnail(library.photos, library.activeId, thumbTried.current);
+    if (!id) return;
+    const entry = library.photos.find((p) => p.id === id);
+    if (!entry) return;
+    thumbBusy.current = true;
+    thumbTried.current.add(id);
+    // The open photo's work lives in the editor, so use that, not the copy saved when it was opened.
+    const open = stateRef.current.source;
+    const edit = open && idFor(open) === id ? stateRef.current.edit : entry.edit;
+    void thumbnailFromBlob(entry.blob, edit)
+      .then((thumbnail) => {
+        thumbEdits.current.set(id, edit);
+        if (thumbnail) attachThumbnail(id, thumbnail);
+      })
+      .finally(() => {
+        thumbBusy.current = false;
+        setThumbTick((n) => n + 1); // look for the next one, even when this one made nothing
+      });
+  }, [library.photos, library.activeId, thumbTick, attachThumbnail, stateRef]);
+
+  // The open photo's thumbnail follows its edit, a moment after the edit stops changing.
+  useEffect(() => {
+    const source = state.source;
+    if (!source) return;
+    const id = idFor(source);
+    const known = thumbEdits.current.get(id);
+    if (known === undefined || known === state.edit) return;
+    const edit = state.edit;
+    const timer = window.setTimeout(() => {
+      thumbEdits.current.set(id, edit);
+      void thumbnailFromElement(source.element, source.width, source.height, edit).then(
+        (thumbnail) => thumbnail && attachThumbnail(id, thumbnail),
+      );
+    }, THUMBNAIL_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [state.source, state.edit, attachThumbnail]);
+
+  // -------------------------------------------------------------------------------------------
   // What the rest of the app sees
 
   const photos = useMemo<readonly PhotoSummary[]>(
@@ -447,6 +532,7 @@ export function usePhotoLibrary({ state, stateRef, dispatch }: Args) {
         // The open photo's work lives in the editor; every other photo's was saved when it was left.
         edited:
           p.id === library.activeId ? isEditedWorking(state.edit, state.maskLayers) : p.edited,
+        thumbnail: p.thumbnail,
       })),
     [library.photos, library.activeId, state.edit, state.maskLayers],
   );

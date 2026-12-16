@@ -12,22 +12,17 @@
  * Pure: no React and no DOM.
  */
 import type { CurvesState, EditState, PresetAdjustments } from "@/types/editor";
+import { fitLongEdge } from "@/engine/image/fitLongEdge";
 import { presetEdit } from "./presetLook";
+
+// Kept here too: the thumbnail code and its tests have always imported it from this file.
+export { fitLongEdge };
 
 /** The long edge, in pixels, of the small copy of the photo every thumbnail is drawn from. Twice
  *  the size it is shown at, so it stays sharp on a high-density screen. */
 export const THUMBNAIL_LONG_EDGE = 128;
 
 type PresetLike = { adjustments: PresetAdjustments; curves?: CurvesState };
-
-/** The size of the whole photo when its long edge is `edge`; never bigger than the photo. */
-export function fitLongEdge(width: number, height: number, edge: number) {
-  const scale = Math.min(1, edge / Math.max(width, height));
-  return {
-    width: Math.max(1, Math.round(width * scale)),
-    height: Math.max(1, Math.round(height * scale)),
-  };
-}
 
 /** The edit to render for this preset's thumbnail: the photo's geometry, the preset's look. */
 export function thumbnailEdit(edit: EditState, preset: PresetLike): EditState {

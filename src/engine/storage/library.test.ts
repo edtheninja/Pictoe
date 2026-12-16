@@ -16,6 +16,7 @@ import {
   saveActive,
   saveAdded,
   saveIndex,
+  saveThumbnail,
   thumbKey,
   writeThumbnail,
   type SavedSession,
@@ -541,5 +542,54 @@ describe("several photos: loadAll, saveAdded, saveIndex, removeStored", () => {
     await removeStored(db.kv, "a", ["a"], null);
     expect(photoKeys(db.data)).toEqual([]);
     expect(await readMeta(db.kv)).toEqual({ libraryVersion: 1, order: [], activeId: null });
+  });
+});
+
+describe("thumbnails: loadAll and saveThumbnail", () => {
+  const thumb = (text: string) => new Blob([text], { type: "image/jpeg" });
+
+  it("loadAll brings back the saved thumbnails, by photo, and none for photos without one", async () => {
+    const db = memoryKv();
+    await saveActive(db.kv, "a", photo("a.jpg"));
+    await saveActive(db.kv, "b", photo("b.jpg"));
+    await saveIndex(db.kv, ["a", "b"], "a");
+    await writeThumbnail(db.kv, "b", thumb("b-small"));
+    const loaded = await loadAll(db.kv);
+    expect([...(loaded?.thumbnails.keys() ?? [])]).toEqual(["b"]);
+    expect(loaded?.thumbnails.get("b")?.size).toBe(7);
+  });
+
+  it("loadAll still opens everything when a thumbnail can't be read", async () => {
+    const db = memoryKv({
+      failOn: (op, key) => (op === "get" && key === "thumb:a" ? new Error("no") : null),
+    });
+    await saveActive(db.kv, "a", photo("a.jpg"));
+    await writeThumbnail(db.kv, "a", thumb("x"));
+    const loaded = await loadAll(db.kv);
+    expect(loaded?.records.map((r) => r.id)).toEqual(["a"]);
+    expect(loaded?.thumbnails.size).toBe(0);
+  });
+
+  it("saveThumbnail writes the thumbnail for a saved photo", async () => {
+    const db = memoryKv();
+    await saveActive(db.kv, "a", photo("a.jpg"));
+    expect(await saveThumbnail(db.kv, "a", thumb("small"))).toEqual({ ok: true });
+    expect(db.data.has(thumbKey("a"))).toBe(true);
+  });
+
+  it("saveThumbnail writes nothing for a photo that is not saved, so a late one leaves no orphan", async () => {
+    const db = memoryKv();
+    await saveActive(db.kv, "a", photo("a.jpg"));
+    await removePhoto(db.kv, "a");
+    expect(await saveThumbnail(db.kv, "a", thumb("late"))).toEqual({ ok: true });
+    expect(db.data.has(thumbKey("a"))).toBe(false);
+  });
+
+  it("saveThumbnail reports why it failed and never throws", async () => {
+    const db = memoryKv({
+      failOn: (op, key) => (op === "put" && key === "thumb:a" ? quotaError() : null),
+    });
+    await saveActive(db.kv, "a", photo("a.jpg"));
+    expect(await saveThumbnail(db.kv, "a", thumb("small"))).toEqual({ ok: false, reason: "quota" });
   });
 });

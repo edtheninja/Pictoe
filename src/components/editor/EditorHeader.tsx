@@ -1,16 +1,15 @@
-import { useRef, useState } from "react";
+import { useRef } from "react";
 import { ArrowLeft, ImagePlus, Redo2, Undo2, X } from "lucide-react";
 import { useEditor } from "@/state/editor/EditorContext";
-import { ConfirmRemovePhoto } from "@/components/editor/ConfirmRemovePhoto";
 import { ExportControl } from "@/components/editor/ExportControl";
 import { HistoryPanel } from "@/components/editor/HistoryPanel";
-import type { PhotoSummary } from "@/state/library/usePhotoLibrary";
+import { PhotosSheet } from "@/components/editor/PhotosSheet";
+import { useRemovePhoto } from "@/components/editor/useRemovePhoto";
 
 export function EditorHeader() {
-  const { state, undo, redo, closeImage, canUndo, canRedo, photos, openPhotos, removePhoto } =
-    useEditor();
+  const { state, undo, redo, closeImage, canUndo, canRedo, photos, openPhotos } = useEditor();
   const addInput = useRef<HTMLInputElement>(null);
-  const [asking, setAsking] = useState<PhotoSummary | null>(null);
+  const { request: askToRemove, dialog: removeDialog } = useRemovePhoto();
 
   // With one photo the Pictoe button is the way back to the import screen, as it has always been.
   // With several it closes just this photo, and asks first if the photo has edits (a photo and
@@ -19,8 +18,7 @@ export function EditorHeader() {
   const current = photos.find((p) => p.active);
   const onPictoe = () => {
     if (!several || !current) return closeImage();
-    if (current.edited) setAsking(current);
-    else removePhoto(current.id);
+    askToRemove(current);
   };
 
   return (
@@ -29,11 +27,13 @@ export function EditorHeader() {
       <button
         type="button"
         onClick={onPictoe}
-        className="flex items-center gap-2 text-sm font-semibold tracking-wide text-text-primary transition-opacity hover:opacity-70"
+        className={`flex items-center gap-2 text-sm font-semibold tracking-wide text-text-primary transition-opacity hover:opacity-70 ${
+          several ? "max-sm:min-h-11 max-sm:min-w-11 max-sm:justify-center" : ""
+        }`}
         aria-label={several ? "Close this photo" : "Return to import screen"}
       >
         {several ? <X className="h-4 w-4" /> : <ArrowLeft className="h-4 w-4" />}
-        {several ? "Close photo" : "Pictoe"}
+        {several ? <span className="max-sm:hidden">Close photo</span> : "Pictoe"}
       </button>
 
       <div className="ml-5 hidden min-w-0 flex-1 sm:block">
@@ -41,6 +41,7 @@ export function EditorHeader() {
       </div>
 
       <div className="ml-auto flex items-center gap-1">
+        <PhotosSheet />
         <button
           type="button"
           onClick={() => addInput.current?.click()}
@@ -89,14 +90,7 @@ export function EditorHeader() {
         <ExportControl />
       </div>
 
-      <ConfirmRemovePhoto
-        photo={asking}
-        onConfirm={(id) => {
-          setAsking(null);
-          removePhoto(id);
-        }}
-        onCancel={() => setAsking(null)}
-      />
+      {removeDialog}
     </header>
   );
 }

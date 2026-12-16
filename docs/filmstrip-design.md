@@ -1,6 +1,6 @@
 # Multi-image library / filmstrip: design
 
-Status: **slices 1 and 2 built (15 Dec 2026); slices 3 and 4 not yet.** Roadmap: M10, FR-81 in the PRD.
+Status: **slices 1 to 3 built (15 Dec 2026); slice 4 not yet.** Roadmap: M10, FR-81 in the PRD.
 
 This document says what the filmstrip is, how it fits the code that exists today, and how to build it
 in slices that each leave the app working. Section 2 lists the decisions I need from you, each with the
@@ -263,6 +263,30 @@ Decisions made while building it, so the design stays true to the code:
 - **Known limit:** on load, every saved photo's record is read (a Blob handle where the browser
   stores Blobs, the full bytes where it can't, as in some private windows). With 50 large photos
   in such a browser that is a lot of memory. Slice 4 can read records lazily if it matters.
+
+### Slice 3 notes (15 Dec 2026)
+
+Where the built strip differs from section 5, and why:
+
+- **No remove button on each thumbnail in the strip.** A button inside a listbox option is not
+  allowed (the accessibility checker flags it), so the strip removes with the Delete key on the
+  focused photo, and the header's "Close photo" removes the open one. The phone sheet is not a
+  listbox, so each thumbnail there has its own 44 px remove button.
+- **Thumbnails are square tiles** (56 px, cropped to fill), not each photo's own shape, so the strip
+  never changes width as pictures arrive and every tile is at least 44 px to touch.
+- **The strip starts at tablet width (768 px);** below that the sheet is used.
+- **On a small phone the header's "Close photo" shows only its icon,** because the label no longer
+  fitted beside the Photos and Add buttons at 360 px. Its accessible name is unchanged.
+- **How thumbnails are made.** Made small by the real pipeline, without healing strokes or local
+  areas (the one costly step), as the preset thumbnails are. A photo that has none (just added, or
+  saved by the last version) gets one made from its Blob, one at a time, the open photo first. The
+  open photo's thumbnail is redrawn one second after its edit stops changing, and again when you
+  leave it, so it shows the edit as it was left.
+- **A thumbnail is not written for a photo that is no longer saved,** so a late one leaves no orphan.
+- **Announcement.** "Opened <name>, <n> of <total>" is spoken when the open photo changes to another
+  one (including after Close photo). Adding photos, or the first photo opening, says nothing.
+- **Not done here:** the thumbnail does not show local areas or healing, and nothing in slice 3
+  reorders photos (slice 4).
 
 ## 8. What I could not check from here
 
