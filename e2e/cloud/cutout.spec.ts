@@ -3,6 +3,13 @@ import { IMAGE, openTestPhoto } from "../helpers";
 import { fakeGateway, jobsStarted, JOB_ID } from "./gateway";
 
 /**
+ * The cloud progress line ("Selecting the subject…"). Found by its text, not as "the" status region,
+ * because the editor has other live regions (it announces which photo opened, for one).
+ */
+const cloudProgress = (page: Page) =>
+  page.getByRole("status").filter({ hasText: "Selecting the subject" });
+
+/**
  * The cloud "Select subject" flow, against a stand-in for the gateway. These pin down what a
  * person sees and, more importantly, what is and is not sent: nothing leaves the browser before
  * they agree, and nothing they have edited is touched by a cloud failure.
@@ -48,7 +55,7 @@ test.describe("cloud: select subject", () => {
     expect(Object.keys(sent).sort()).toEqual(["operation", "photo"]);
     expect(job!.cookies).toBe(false);
     // The cut-out is an area the person can adjust, and the progress display is gone.
-    await expect(page.getByRole("status")).toHaveCount(0);
+    await expect(cloudProgress(page)).toHaveCount(0);
     await expect(page.getByRole("slider", { name: "Exposure" })).toBeVisible();
   });
 
@@ -92,11 +99,11 @@ test.describe("cloud: select subject", () => {
     await select(page).click();
     await consent(page).getByRole("button", { name: "Send and select subject" }).click();
 
-    await expect(page.getByRole("status")).toContainText("Selecting the subject");
+    await expect(cloudProgress(page)).toContainText("Selecting the subject");
     await expect(select(page)).toBeDisabled(); // one request at a time
     await page.getByRole("button", { name: "Cancel", exact: true }).click();
 
-    await expect(page.getByRole("status")).toHaveCount(0);
+    await expect(cloudProgress(page)).toHaveCount(0);
     await expect(page.getByRole("alert")).toHaveCount(0); // cancelling is not an error
     await expect(select(page)).toBeEnabled();
     await expect
