@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { DRAG_START_PX, dropIndexFor, shiftFor } from "./dragReorder";
+import {
+  DRAG_START_PX,
+  dropIndexFor,
+  EDGE_MAX_SPEED,
+  EDGE_ZONE_PX,
+  edgeScrollSpeed,
+  LONG_PRESS_MS,
+  LONG_PRESS_SLOP_PX,
+  shiftFor,
+} from "./dragReorder";
 
 describe("dropIndexFor", () => {
   const centres = [30, 100, 170]; // the other three photos
@@ -41,4 +50,44 @@ describe("shiftFor", () => {
 
 it("a press that hardly moves is a click, not a drag", () => {
   expect(DRAG_START_PX).toBeGreaterThanOrEqual(4);
+});
+
+describe("edgeScrollSpeed", () => {
+  const left = 100;
+  const right = 900;
+
+  it("does not scroll in the middle of the strip", () => {
+    expect(edgeScrollSpeed(500, left, right)).toBe(0);
+    expect(edgeScrollSpeed(left + EDGE_ZONE_PX, left, right)).toBe(0);
+    expect(edgeScrollSpeed(right - EDGE_ZONE_PX, left, right)).toBe(0);
+  });
+
+  it("scrolls left near the left end, and right near the right end", () => {
+    expect(edgeScrollSpeed(left + 10, left, right)).toBeLessThan(0);
+    expect(edgeScrollSpeed(right - 10, left, right)).toBeGreaterThan(0);
+  });
+
+  it("is faster the nearer the end, up to a maximum", () => {
+    const slow = edgeScrollSpeed(right - EDGE_ZONE_PX + 8, left, right);
+    const fast = edgeScrollSpeed(right - 8, left, right);
+    expect(fast).toBeGreaterThan(slow);
+    expect(edgeScrollSpeed(right, left, right)).toBe(EDGE_MAX_SPEED);
+    expect(edgeScrollSpeed(right + 300, left, right)).toBe(EDGE_MAX_SPEED);
+    expect(edgeScrollSpeed(left - 300, left, right)).toBe(-EDGE_MAX_SPEED);
+  });
+
+  it("is symmetrical", () => {
+    expect(edgeScrollSpeed(left + 20, left, right)).toBe(-edgeScrollSpeed(right - 20, left, right));
+  });
+
+  it("copes with a strip too narrow to have a middle, and one with no width", () => {
+    expect(edgeScrollSpeed(100, 100, 140)).toBeLessThan(0);
+    expect(edgeScrollSpeed(140, 100, 140)).toBeGreaterThan(0);
+    expect(edgeScrollSpeed(100, 100, 100)).toBe(0);
+  });
+});
+
+it("a long press is long enough not to catch a tap, and forgives a little finger drift", () => {
+  expect(LONG_PRESS_MS).toBeGreaterThanOrEqual(300);
+  expect(LONG_PRESS_SLOP_PX).toBeGreaterThanOrEqual(6);
 });

@@ -9,7 +9,14 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useEditor } from "@/state/editor/EditorContext";
 import { PhotoThumb } from "@/components/editor/PhotoThumb";
 import { useRemovePhoto } from "@/components/editor/useRemovePhoto";
-import { DRAG_START_PX, dropIndexFor, shiftFor } from "@/components/editor/dragReorder";
+import {
+  DRAG_START_PX,
+  dropIndexFor,
+  edgeScrollSpeed,
+  LONG_PRESS_MS,
+  LONG_PRESS_SLOP_PX,
+  shiftFor,
+} from "@/components/editor/dragReorder";
 import {
   MOVE_KEYS,
   movedAnnouncement,
@@ -30,10 +37,12 @@ type Drag = { id: string; from: number; to: number; dx: number; step: number };
  *
  * A listbox: one stop in the Tab order, the arrow keys, Home and End move between photos, Enter or
  * Space opens the one that has focus, and Delete removes it (asking first if it has edits).
- * Shift with Left or Right moves it along the strip. A mouse can also drag a thumbnail to a new
- * place; a touch screen has the two buttons beside the strip instead (dragging is never the only
- * way to move a photo). There is no remove button on each thumbnail: a button inside an option is
- * not allowed, and "Close photo" in the header removes the open photo.
+ * Shift with Left or Right moves it along the strip. A thumbnail can also be dragged to a new
+ * place: a mouse picks it up by moving, a finger by holding still for a moment (moving at once
+ * scrolls the strip), and holding a drag near either end scrolls the strip. The two buttons beside
+ * the strip do the same without dragging, because dragging is never the only way to move a photo.
+ * There is no remove button on each thumbnail: a button inside an option is not allowed, and
+ * "Close photo" in the header removes the open photo.
  */
 export function Filmstrip() {
   const { photos, switching, switchPhoto, reorderPhoto, movePhoto } = useEditor();
@@ -42,16 +51,27 @@ export function Filmstrip() {
   const [focusId, setFocusId] = useState<string | null>(null);
   const [spoken, setSpoken] = useState("");
   const [drag, setDrag] = useState<Drag | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   /** A press that may become a drag, with the other photos' centres as they were when it began. */
   const press = useRef<{
     id: string;
     startX: number;
+    lastX: number;
+    touch: boolean;
     dragging: boolean;
     centres: number[];
     from: number;
     step: number;
+    /** How far the strip had scrolled when the press began, so scrolling during the drag is allowed for. */
+    scroll0: number;
     /** Where it would land now, kept here (not read back from state, which can lag a frame). */
     to: number;
+    /** A finger becomes a drag only after it has stayed put for a moment. */
+    timer?: number;
+    /** A finger that moved at once is scrolling the strip (done here, see touchAction below). */
+    scrolling?: boolean;
+    /** The frame loop that scrolls the strip when the drag is held near an end. */
+    frame?: number;
   } | null>(null);
   /** The click that ends a drag must not also open the photo. */
   const suppressClick = useRef(false);
@@ -86,8 +106,8 @@ export function Filmstrip() {
 
   const onKeyDown = (event: KeyboardEvent, id: string) => {
     if (event.key === "Escape" && press.current?.dragging) {
-      press.current = null;
       suppressClick.current = true;
+      endPress();
       setDrag(null);
     } else if (event.shiftKey && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
       event.preventDefault();
@@ -107,10 +127,52 @@ export function Filmstrip() {
     }
   };
 
-  // Dragging is for a mouse or a pen. A finger on a strip is scrolling it, so a touch screen uses
-  // the move buttons instead.
+  /** Ends whatever press is in progress, and its scrolling loop. */
+  const endPress = () => {
+    const p = press.current;
+    if (p) {
+      window.clearTimeout(p.timer);
+      if (p.frame !== undefined) cancelAnimationFrame(p.frame);
+    }
+    press.current = null;
+  };
+
+  /** Moves the dragged photo's tile and its landing place to follow the pointer, allowing for scrolling. */
+  const updateDrag = (p: NonNullable<typeof press.current>) => {
+    const scrolled = (listRef.current?.scrollLeft ?? 0) - p.scroll0;
+    p.to = dropIndexFor(
+      p.centres.map((centre) => centre - scrolled),
+      p.lastX,
+    );
+    setDrag({ id: p.id, from: p.from, to: p.to, dx: p.lastX - p.startX + scrolled, step: p.step });
+  };
+
+  /** Picks the photo up. While it is held near either end of the strip, the strip scrolls. */
+  const beginDrag = (p: NonNullable<typeof press.current>) => {
+    p.dragging = true;
+    const tick = () => {
+      if (press.current !== p) return;
+      const list = listRef.current;
+      if (list) {
+        const box = list.getBoundingClientRect();
+        const speed = edgeScrollSpeed(p.lastX, box.left, box.right);
+        if (speed !== 0) {
+          const before = list.scrollLeft;
+          list.scrollLeft += speed;
+          if (list.scrollLeft !== before) updateDrag(p);
+        }
+      }
+      p.frame = requestAnimationFrame(tick);
+    };
+    p.frame = requestAnimationFrame(tick);
+    updateDrag(p);
+  };
+
+  // A mouse or pen picks a photo up by moving. A finger on the strip is scrolling it, so a touch
+  // screen uses the move buttons instead.
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>, id: string) => {
-    if (event.pointerType === "touch" || event.button !== 0) return;
+    const touch = event.pointerType === "touch";
+    if (!touch && event.button !== 0) return;
     const from = photos.findIndex((p) => p.id === id);
     const rect = (photoId: string) => items.current.get(photoId)?.getBoundingClientRect();
     const centres = photos
@@ -122,23 +184,56 @@ export function Filmstrip() {
     const a = rect(photos[0]!.id);
     const b = rect(photos[1]!.id);
     const step = a && b ? b.left - a.left : FALLBACK_STEP;
-    press.current = { id, startX: event.clientX, dragging: false, centres, from, step, to: from };
+    endPress();
+    const p = {
+      id,
+      touch,
+      startX: event.clientX,
+      lastX: event.clientX,
+      dragging: false,
+      centres,
+      from,
+      step,
+      scroll0: listRef.current?.scrollLeft ?? 0,
+      to: from,
+    } as NonNullable<typeof press.current>;
+    press.current = p;
     event.currentTarget.setPointerCapture(event.pointerId);
+    // A finger picks the photo up by holding still for a moment (moving straight away scrolls).
+    if (touch) {
+      p.timer = window.setTimeout(() => {
+        if (press.current === p) beginDrag(p);
+      }, LONG_PRESS_MS);
+    }
   };
 
   const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
     const p = press.current;
     if (!p) return;
-    const dx = event.clientX - p.startX;
-    if (!p.dragging && Math.abs(dx) < DRAG_START_PX) return;
-    p.dragging = true;
-    p.to = dropIndexFor(p.centres, event.clientX);
-    setDrag({ id: p.id, from: p.from, to: p.to, dx, step: p.step });
+    p.lastX = event.clientX;
+    if (p.dragging) return updateDrag(p);
+    const moved = Math.abs(event.clientX - p.startX);
+    if (p.touch) {
+      // Moved before it was held long enough: it is a scroll, not a drag. The strip follows the finger.
+      if (p.scrolling || moved > LONG_PRESS_SLOP_PX) {
+        window.clearTimeout(p.timer);
+        p.scrolling = true;
+        if (listRef.current) listRef.current.scrollLeft = p.scroll0 - (event.clientX - p.startX);
+      }
+    } else if (moved >= DRAG_START_PX) {
+      beginDrag(p);
+    }
   };
 
   const onPointerUp = () => {
     const p = press.current;
-    press.current = null;
+    endPress();
+    if (p?.scrolling) {
+      // A swipe along the strip is not a tap on the photo it began on.
+      suppressClick.current = true;
+      window.setTimeout(() => (suppressClick.current = false), 0);
+      return;
+    }
     if (!p?.dragging) return; // a plain click: the click handler opens the photo
     suppressClick.current = true;
     window.setTimeout(() => (suppressClick.current = false), 0);
@@ -152,7 +247,7 @@ export function Filmstrip() {
   };
 
   const onPointerCancel = () => {
-    press.current = null;
+    endPress();
     setDrag(null);
   };
 
@@ -163,6 +258,7 @@ export function Filmstrip() {
       className="hidden shrink-0 items-center gap-3 border-t border-border bg-canvas px-4 py-2 md:flex"
     >
       <div
+        ref={listRef}
         role="listbox"
         aria-label="Photos"
         aria-orientation="horizontal"
@@ -197,7 +293,15 @@ export function Filmstrip() {
               onPointerMove={onPointerMove}
               onPointerUp={onPointerUp}
               onPointerCancel={onPointerCancel}
+              onContextMenu={(event) => {
+                // A long press on a touch screen would open the browser's menu for the picture.
+                if (press.current?.touch) event.preventDefault();
+              }}
               style={{
+                WebkitTouchCallout: "none",
+                // Sideways panning is done in code (above), so a finger on a thumbnail can pick it up
+                // without the browser taking the touch over to scroll. Up and down is still the page.
+                touchAction: "pan-y",
                 transform: dragged
                   ? `translateX(${drag.dx}px)`
                   : shift

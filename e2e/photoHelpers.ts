@@ -97,3 +97,16 @@ export const database = (page: Page) =>
   );
 export const photoRecords = async (page: Page) =>
   (await database(page)).keys.filter((k) => k.startsWith("photo:"));
+
+/** `count` small one-colour photos named p00.png, p01.png, ... (more than fit in the strip at once). */
+export async function manyPhotos(page: Page, count: number): Promise<Photo[]> {
+  await page.goto("/", { waitUntil: "networkidle" });
+  const photos: Photo[] = [];
+  for (let i = 0; i < count; i++) {
+    photos.push({
+      name: `p${String(i).padStart(2, "0")}.png`,
+      buffer: await solidPng(page, [(i * 12) % 256, 80, (i * 7) % 256]),
+    });
+  }
+  return photos;
+}
