@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { planBatch } from "./batchPlan";
-import { browserBatchDeps, runBatch, type BatchSettings } from "./batchRun";
+import {
+  browserBatchDeps,
+  runBatch,
+  runSessionBatch,
+  type BatchSettings,
+  type ExportSettings,
+  type SessionPhoto,
+} from "./batchRun";
 import { batchReducer, initialBatchState } from "./batchState";
 import { batchZipName } from "./batchOptions";
 import { buildZip } from "./zip";
@@ -44,6 +51,25 @@ export function useBatch() {
     [plan],
   );
 
+  /** Writes the photos from the session, each with its own edit, and no look applied. */
+  const startSession = useCallback(
+    async (photos: readonly SessionPhoto[], settings: ExportSettings) => {
+      if (photos.length === 0) return;
+      const abort = new AbortController();
+      controller.current = abort;
+      setDownloadError(null);
+      dispatch({ type: "start", total: photos.length });
+      const outcome = await runSessionBatch(photos, settings, browserBatchDeps(), {
+        signal: abort.signal,
+        onProgress: (progress) => dispatch({ type: "progress", progress }),
+        onItem: (item) => dispatch({ type: "item", item }),
+      });
+      controller.current = null;
+      dispatch({ type: "finished", outcome });
+    },
+    [],
+  );
+
   const cancel = useCallback(() => {
     controller.current?.abort();
     dispatch({ type: "cancelRequested" });
@@ -70,5 +96,16 @@ export function useBatch() {
     }
   }, [state.items]);
 
-  return { state, plan, downloadError, addFiles, clearFiles, reset, start, cancel, download };
+  return {
+    state,
+    plan,
+    downloadError,
+    addFiles,
+    clearFiles,
+    reset,
+    start,
+    startSession,
+    cancel,
+    download,
+  };
 }

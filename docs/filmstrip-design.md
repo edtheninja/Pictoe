@@ -310,7 +310,21 @@ Where the built strip differs from section 5, and why:
 - **Dropping files** works anywhere on the editing screen (the import screen has its own drop area).
   Only a drag that carries files reacts.
 - **Not done:** reading saved records lazily on load (all records are still read; fine until a
-  library is large in a browser that can't store Blobs); batch export with each photo's own edits (D8).
+  library is large in a browser that can't store Blobs).
+
+### Slice 6 notes (18 Dec 2026)
+
+- **Batch export of the session (D8) is built.** The batch runner has one loop for both ways of
+  choosing photos; a photo comes with the edit (and local areas) to write it with. "Apply a look to
+  chosen photos" gives every photo the same edit; "Every photo in this session" gives each its own.
+  The open photo counts with its live edit, not the copy saved when it was opened.
+- **Lazy loading of saved records is deliberately not done.** A saved photo is one record holding
+  the picture and its edit, and a database can't read part of a record, so reading only the
+  details would mean splitting every record in two and migrating every saved library. In browsers
+  that store Blobs (all the usual ones) reading a record gives a handle, not the bytes, so reading
+  them all is cheap. It only costs memory where Blobs can't be stored, and there the library has to
+  be large before it matters (the 50-photo limit and the storage warning both apply). The risk of the
+  change is greater than the problem. Worth revisiting only if a real browser shows the problem.
 
 ## 8. What I could not check from here
 

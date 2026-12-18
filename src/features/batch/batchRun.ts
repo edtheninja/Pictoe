@@ -10,7 +10,12 @@
  * can't be opened or saved is reported and skipped; it never stops the rest. Everything that
  * touches the browser is passed in, so the logic is testable without one.
  */
-import { DEFAULT_EDIT_STATE, type EditState, type SourceImage } from "@/types/editor";
+import {
+  DEFAULT_EDIT_STATE,
+  type EditState,
+  type MaskLayer,
+  type SourceImage,
+} from "@/types/editor";
 import { presetEdit } from "@/features/presets/presetLook";
 import { ImageLoadError, loadImageFile } from "@/engine/image/load";
 import { buildFilename } from "@/engine/image/exportFilename";
@@ -22,6 +27,9 @@ import type { SizeSetting } from "@/engine/image/exportSize";
 import { uniqueFileName } from "./batchPlan";
 
 type Look = Parameters<typeof presetEdit>[0];
+
+/** How the photos are written, whichever way they were chosen. */
+export type ExportSettings = Omit<BatchSettings, "look">;
 
 export type BatchSettings = {
   look: Look;
@@ -66,7 +74,12 @@ export type SavedPhoto = {
 export type BatchDeps = {
   loadImage(file: File): Promise<SourceImage>;
   /** Renders `edit` over the photo and encodes it. May throw when the browser can't. */
-  savePhoto(source: SourceImage, edit: EditState, settings: BatchSettings): Promise<SavedPhoto>;
+  savePhoto(
+    source: SourceImage,
+    edit: EditState,
+    settings: ExportSettings,
+    maskLayers?: MaskLayer[],
+  ): Promise<SavedPhoto>;
   /** Frees what loading the photo held on to. */
   release(source: SourceImage): void;
   /** Lets the page draw between photos, so progress is seen. */
@@ -101,17 +114,19 @@ function reasonFor(error: unknown): string {
   return "Pictoe couldn't process this photo.";
 }
 
-export async function runBatch(
-  files: readonly File[],
-  settings: BatchSettings,
+/** One photo to write: the file, and the edit (and local areas) to write it with. */
+type Job = { file: File; edit: EditState; maskLayers?: MaskLayer[] };
+
+async function runJobs(
+  jobs: readonly Job[],
+  settings: ExportSettings,
   deps: BatchDeps,
-  options: BatchRunOptions = {},
+  options: BatchRunOptions,
 ): Promise<BatchOutcome> {
   const { signal, onProgress, onItem } = options;
   const items: BatchItem[] = [];
   const usedNames = new Set<string>();
-  const total = files.length;
-  const edit = batchEdit(settings.look);
+  const total = jobs.length;
   let cancelled = false;
 
   const finish = (item: BatchItem) => {
@@ -121,7 +136,7 @@ export async function runBatch(
   };
 
   onProgress?.({ done: 0, total, current: null });
-  for (const file of files) {
+  for (const { file, edit, maskLayers } of jobs) {
     if (signal?.aborted) {
       cancelled = true;
       break;
@@ -134,7 +149,7 @@ export async function runBatch(
         cancelled = true;
         break;
       }
-      const saved = await deps.savePhoto(source, edit, settings);
+      const saved = await deps.savePhoto(source, edit, settings, maskLayers);
       const outcome = resolveExportOutcome(settings.format, saved.blob);
       const blob = await withSrgbTag(saved.blob);
       const fileName = uniqueFileName(
@@ -172,10 +187,54 @@ export async function runBatch(
 }
 
 /** The real thing: decode with the browser, render and encode on a canvas. */
+/** Applies one look to the chosen photos. */
+export function runBatch(
+  files: readonly File[],
+  settings: BatchSettings,
+  deps: BatchDeps,
+  options: BatchRunOptions = {},
+): Promise<BatchOutcome> {
+  const edit = batchEdit(settings.look);
+  return runJobs(
+    files.map((file) => ({ file, edit })),
+    settings,
+    deps,
+    options,
+  );
+}
+
+/** A photo from the session, with the edit and local areas it has now. */
+export type SessionPhoto = {
+  name: string;
+  type: string;
+  blob: Blob;
+  edit: EditState;
+  maskLayers: MaskLayer[];
+};
+
+/** Writes every photo in the session, each with its own edit (no look is applied). */
+export function runSessionBatch(
+  photos: readonly SessionPhoto[],
+  settings: ExportSettings,
+  deps: BatchDeps,
+  options: BatchRunOptions = {},
+): Promise<BatchOutcome> {
+  return runJobs(
+    photos.map((photo) => ({
+      file: new File([photo.blob], photo.name, { type: photo.type }),
+      edit: photo.edit,
+      maskLayers: photo.maskLayers,
+    })),
+    settings,
+    deps,
+    options,
+  );
+}
+
 export function browserBatchDeps(): BatchDeps {
   return {
     loadImage: loadImageFile,
-    savePhoto: async (source, edit, settings) => {
+    savePhoto: async (source, edit, settings, maskLayers) => {
       const result = await exportImageSafely(
         source.element,
         source.width,
@@ -183,7 +242,7 @@ export function browserBatchDeps(): BatchDeps {
         edit,
         settings.format,
         settings.quality,
-        undefined,
+        maskLayers,
         settings.size,
         null, // the editor's Worker holds the open photo, not this one: render on this thread
       );

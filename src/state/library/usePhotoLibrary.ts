@@ -80,6 +80,16 @@ export type PhotoSummary = {
   thumbnail: Blob | null;
 };
 
+/** A photo with the edit and local areas it has now, for exporting. */
+export type ExportablePhoto = {
+  id: string;
+  name: string;
+  type: string;
+  blob: Blob;
+  edit: EditState;
+  maskLayers: MaskLayer[];
+};
+
 export type OpenPhotosResult = {
   /** How many of the chosen photos were added. */
   added: number;
@@ -628,6 +638,23 @@ export function usePhotoLibrary({ state, stateRef, dispatch }: Args) {
 
   // Stable, because the autosave effect depends on it: a new function each render would restart
   // its 800 ms wait every time anything re-rendered.
+  /**
+   * Every photo with the edit and local areas it has right now, for exporting them all. The open
+   * photo's work lives in the editor; every other photo's was saved when it was left.
+   */
+  const exportablePhotos = useCallback((): ExportablePhoto[] => {
+    const open = stateRef.current.source;
+    const openId = open ? idFor(open) : null;
+    return libraryRef.current.photos.map((p) => ({
+      id: p.id,
+      name: p.name,
+      type: p.type,
+      blob: p.blob,
+      edit: p.id === openId ? stateRef.current.edit : p.edit,
+      maskLayers: p.id === openId ? stateRef.current.maskLayers : p.maskLayers,
+    }));
+  }, [stateRef]);
+
   const removeAndForget = useCallback((id: string) => void removePhoto(id), [removePhoto]);
   const isRemoved = useCallback((id: string) => removedIds.current.has(id), []);
 
@@ -639,6 +666,7 @@ export function usePhotoLibrary({ state, stateRef, dispatch }: Args) {
     removePhoto: removeAndForget,
     reorderPhoto,
     movePhoto,
+    exportablePhotos,
     /** What to tell the person about whether their photos are being kept; null when all is well. */
     storageNote: storageNote(storage),
     /** For the autosave, which lives beside the editor's state: say how a save of the open photo went. */

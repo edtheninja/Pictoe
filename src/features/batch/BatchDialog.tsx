@@ -51,7 +51,7 @@ export function BatchDialog({
   onOpenChange: (open: boolean) => void;
   userPresets: StoredPreset[];
 }) {
-  const { state: editor } = useEditor();
+  const { state: editor, photos, exportablePhotos } = useEditor();
   const batch = useBatch();
   const { state, plan } = batch;
   const fileInput = useRef<HTMLInputElement>(null);
@@ -75,6 +75,9 @@ export function BatchDialog({
     ],
     [current, userPresets],
   );
+  // With two or more photos in the session, they can all be written with their own edits instead.
+  const [chosenMode, setChosenMode] = useState<"files" | "session">("files");
+  const mode = photos.length >= 2 ? chosenMode : "files";
   const [lookId, setLookId] = useState<string | null>(null);
   const look = looks.find((l) => l.id === lookId) ?? looks[0]!;
 
@@ -99,7 +102,8 @@ export function BatchDialog({
   const size = batchSizeSetting(sizeChoice, longEdge);
   const unknownTokens = findUnknownTokens(template);
   const running = state.phase === "running";
-  const canStart = plan.accepted.length > 0 && size !== null;
+  const canStart =
+    (mode === "session" ? photos.length > 0 : plan.accepted.length > 0) && size !== null;
   const saved = state.items.filter((i) => i.status === "saved").length;
 
   const changeOpen = (next: boolean) => {
@@ -114,6 +118,11 @@ export function BatchDialog({
 
   const begin = () => {
     if (!size) return;
+    const quality = QUALITY_PRESETS.find((q) => q.key === qualityKey)!.value;
+    if (mode === "session") {
+      void batch.startSession(exportablePhotos(), { format, quality, size, template });
+      return;
+    }
     void batch.start({
       look: look.look,
       format,
@@ -133,119 +142,171 @@ export function BatchDialog({
         <DialogHeader>
           <DialogTitle>Apply a look to many photos</DialogTitle>
           <DialogDescription>
-            Pictoe applies the look to each photo and saves them together as a zip. Only the look is
-            applied: each photo keeps its own framing, and no local areas or photo info are carried
-            over.
+            {mode === "session"
+              ? "Pictoe saves every photo in this session together as a zip, each with its own edits, crop and local areas. No photo info is carried over."
+              : "Pictoe applies the look to each photo and saves them together as a zip. Only the look is applied: each photo keeps its own framing, and no local areas or photo info are carried over."}
           </DialogDescription>
         </DialogHeader>
 
         {state.phase === "setup" && (
           <div className="flex flex-col gap-md">
-            <div>
-              <p className={LABEL}>Photos</p>
-              <div
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  setDragging(true);
-                }}
-                onDragLeave={() => setDragging(false)}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  setDragging(false);
-                  choose(e.dataTransfer.files);
-                }}
-                className={`flex flex-col items-center gap-xs rounded-md border border-dashed px-md py-lg text-center ${dragging ? "border-accent" : "border-border"}`}
-              >
-                <button
-                  type="button"
-                  onClick={() => fileInput.current?.click()}
-                  className="rounded-md border border-border px-md py-1.5 text-[13px] text-text-primary transition-colors duration-150 hover:border-accent hover:text-accent"
-                >
-                  Choose photos
-                </button>
-                <p className="text-[12px] text-text-muted">
-                  or drop them here. JPG, PNG or WebP, up to {MAX_BATCH_PHOTOS} at a time.
-                </p>
-                <input
-                  ref={fileInput}
-                  type="file"
-                  multiple
-                  accept={ACCEPTED_TYPES.join(",")}
-                  aria-label="Choose photos"
-                  className="sr-only"
-                  tabIndex={-1}
-                  onChange={(e) => {
-                    choose(e.target.files);
-                    e.target.value = ""; // so choosing the same photos again still counts
-                  }}
-                />
-              </div>
-              {plan.accepted.length > 0 && (
-                <div className="mt-xs">
-                  <div className="flex items-center justify-between">
-                    <p className="text-[12px] text-text-secondary">
-                      {plan.accepted.length} {plan.accepted.length === 1 ? "photo" : "photos"}{" "}
-                      chosen
-                    </p>
-                    <button
-                      type="button"
-                      onClick={batch.clearFiles}
-                      className="text-[12px] text-text-muted transition-colors duration-150 hover:text-text-primary"
-                    >
-                      Clear list
-                    </button>
-                  </div>
-                  <ul
-                    aria-label="Chosen photos"
-                    className="mt-xs max-h-24 overflow-y-auto text-[12px] text-text-muted"
-                  >
-                    {plan.accepted.map((f) => (
-                      <li key={`${f.name}|${f.size}|${f.lastModified}`} className="truncate">
-                        {f.name}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-              {plan.skipped.length > 0 && (
-                <ul aria-label="Left out" className="mt-xs text-[12px] text-text-muted">
-                  {plan.skipped.map((s, i) => (
-                    <li key={`${s.name}-${i}`}>
-                      <span className="text-text-secondary">{s.name}</span> was left out. {s.reason}
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {plan.warning && (
-                <p className="mt-xs text-[12px] text-text-secondary">{plan.warning}</p>
-              )}
-            </div>
-
-            <fieldset>
-              <legend className={LABEL}>Look</legend>
-              <div className="flex max-h-36 flex-col gap-xs overflow-y-auto">
-                {looks.map((l) => (
-                  <label
-                    key={l.id}
-                    className="flex items-start gap-sm text-[13px] text-text-primary"
-                  >
+            {photos.length >= 2 && (
+              <fieldset>
+                <legend className={LABEL}>What to save</legend>
+                <div className="flex flex-col gap-xs">
+                  <label className="flex items-start gap-sm text-[13px] text-text-primary">
                     <input
                       type="radio"
-                      name="batch-look"
-                      checked={look.id === l.id}
-                      onChange={() => setLookId(l.id)}
+                      name="batch-mode"
+                      checked={mode === "files"}
+                      onChange={() => setChosenMode("files")}
+                      className="mt-1 accent-[var(--accent,currentColor)]"
+                    />
+                    <span>Photos I choose, with one look applied to all</span>
+                  </label>
+                  <label className="flex items-start gap-sm text-[13px] text-text-primary">
+                    <input
+                      type="radio"
+                      name="batch-mode"
+                      checked={mode === "session"}
+                      onChange={() => setChosenMode("session")}
                       className="mt-1 accent-[var(--accent,currentColor)]"
                     />
                     <span>
-                      {l.name}
-                      {l.detail && (
-                        <span className="block text-[12px] text-text-muted">{l.detail}</span>
-                      )}
+                      Every photo in this session, each with its own edits
+                      <span className="block text-[12px] text-text-muted">
+                        {photos.length} photos
+                      </span>
                     </span>
                   </label>
+                </div>
+              </fieldset>
+            )}
+
+            {mode === "session" && (
+              <ul
+                aria-label="Photos in this session"
+                className="max-h-24 overflow-y-auto text-[12px] text-text-muted"
+              >
+                {photos.map((p) => (
+                  <li key={p.id} className="truncate">
+                    {p.name}
+                    {p.edited && <span className="text-text-secondary"> (edited)</span>}
+                  </li>
                 ))}
+              </ul>
+            )}
+
+            {mode === "files" && (
+              <div>
+                <p className={LABEL}>Photos</p>
+                <div
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setDragging(true);
+                  }}
+                  onDragLeave={() => setDragging(false)}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setDragging(false);
+                    choose(e.dataTransfer.files);
+                  }}
+                  className={`flex flex-col items-center gap-xs rounded-md border border-dashed px-md py-lg text-center ${dragging ? "border-accent" : "border-border"}`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => fileInput.current?.click()}
+                    className="rounded-md border border-border px-md py-1.5 text-[13px] text-text-primary transition-colors duration-150 hover:border-accent hover:text-accent"
+                  >
+                    Choose photos
+                  </button>
+                  <p className="text-[12px] text-text-muted">
+                    or drop them here. JPG, PNG or WebP, up to {MAX_BATCH_PHOTOS} at a time.
+                  </p>
+                  <input
+                    ref={fileInput}
+                    type="file"
+                    multiple
+                    accept={ACCEPTED_TYPES.join(",")}
+                    aria-label="Choose photos"
+                    className="sr-only"
+                    tabIndex={-1}
+                    onChange={(e) => {
+                      choose(e.target.files);
+                      e.target.value = ""; // so choosing the same photos again still counts
+                    }}
+                  />
+                </div>
+                {plan.accepted.length > 0 && (
+                  <div className="mt-xs">
+                    <div className="flex items-center justify-between">
+                      <p className="text-[12px] text-text-secondary">
+                        {plan.accepted.length} {plan.accepted.length === 1 ? "photo" : "photos"}{" "}
+                        chosen
+                      </p>
+                      <button
+                        type="button"
+                        onClick={batch.clearFiles}
+                        className="text-[12px] text-text-muted transition-colors duration-150 hover:text-text-primary"
+                      >
+                        Clear list
+                      </button>
+                    </div>
+                    <ul
+                      aria-label="Chosen photos"
+                      className="mt-xs max-h-24 overflow-y-auto text-[12px] text-text-muted"
+                    >
+                      {plan.accepted.map((f) => (
+                        <li key={`${f.name}|${f.size}|${f.lastModified}`} className="truncate">
+                          {f.name}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {plan.skipped.length > 0 && (
+                  <ul aria-label="Left out" className="mt-xs text-[12px] text-text-muted">
+                    {plan.skipped.map((s, i) => (
+                      <li key={`${s.name}-${i}`}>
+                        <span className="text-text-secondary">{s.name}</span> was left out.{" "}
+                        {s.reason}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {plan.warning && (
+                  <p className="mt-xs text-[12px] text-text-secondary">{plan.warning}</p>
+                )}
               </div>
-            </fieldset>
+            )}
+
+            {mode === "files" && (
+              <fieldset>
+                <legend className={LABEL}>Look</legend>
+                <div className="flex max-h-36 flex-col gap-xs overflow-y-auto">
+                  {looks.map((l) => (
+                    <label
+                      key={l.id}
+                      className="flex items-start gap-sm text-[13px] text-text-primary"
+                    >
+                      <input
+                        type="radio"
+                        name="batch-look"
+                        checked={look.id === l.id}
+                        onChange={() => setLookId(l.id)}
+                        className="mt-1 accent-[var(--accent,currentColor)]"
+                      />
+                      <span>
+                        {l.name}
+                        {l.detail && (
+                          <span className="block text-[12px] text-text-muted">{l.detail}</span>
+                        )}
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            )}
 
             <div>
               <p className={LABEL}>Save as</p>
@@ -338,9 +399,11 @@ export function BatchDialog({
               disabled={!canStart}
               className="rounded-md bg-accent px-lg py-2 text-[13px] font-medium text-accent-foreground transition-colors duration-150 hover:bg-accent-strong disabled:cursor-not-allowed disabled:opacity-40"
             >
-              {plan.accepted.length === 0
-                ? "Choose photos to start"
-                : `Apply to ${plan.accepted.length} ${plan.accepted.length === 1 ? "photo" : "photos"}`}
+              {mode === "session"
+                ? `Save ${photos.length} photos`
+                : plan.accepted.length === 0
+                  ? "Choose photos to start"
+                  : `Apply to ${plan.accepted.length} ${plan.accepted.length === 1 ? "photo" : "photos"}`}
             </button>
           </div>
         )}

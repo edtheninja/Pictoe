@@ -37,6 +37,7 @@ import { saveActivePhoto } from "@/engine/storage/library";
 import { idFor } from "@/state/library/photoIds";
 import {
   usePhotoLibrary,
+  type ExportablePhoto,
   type OpenPhotosResult,
   type PhotoSummary,
 } from "@/state/library/usePhotoLibrary";
@@ -72,6 +73,8 @@ type EditorApi = {
   reorderPhoto: (id: string, toIndex: number) => number | null;
   /** Moves a photo one place earlier or later; gives its new place, or null if it can't move. */
   movePhoto: (id: string, delta: -1 | 1) => number | null;
+  /** Every photo with the edit and local areas it has now, for exporting them all. */
+  exportablePhotos: () => ExportablePhoto[];
   /** What to tell the person about whether their photos are being kept; null when all is well. */
   storageNote: string | null;
   /** Closes everything and deletes every saved photo: back to the import screen. */
@@ -217,6 +220,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
       removePhoto: library.removePhoto,
       reorderPhoto: library.reorderPhoto,
       movePhoto: library.movePhoto,
+      exportablePhotos: library.exportablePhotos,
       storageNote: library.storageNote,
       closeImage: library.closeAll,
       setAdjustment: (key, value) => dispatch({ type: "setAdjustment", key, value }),
