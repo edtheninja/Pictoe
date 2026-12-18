@@ -154,7 +154,7 @@ User accounts · social features · collaboration · cloud galleries · template
 | FR-90 | Export JPG, PNG, WebP with quality presets (High / Medium / Small) and a custom 1–100% slider (JPG/WebP); WebP is disabled where the browser can't encode it, and files are named for their real format | P0 | ✅ |
 | FR-91 | Original never modified; local areas included in the exported image | P0 | ✅ |
 | FR-92 | Resolution scaling, filename template, metadata/EXIF option, colour-profile handling | P2 | ⬜ |
-| FR-93 | Batch apply and batch export | P2 | ⬜ |
+| FR-93 | Batch apply and batch export | P2 | ✅ |
 
 ### K. Heal & cloud
 | ID | Requirement | P | Status |
