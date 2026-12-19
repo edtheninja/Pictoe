@@ -295,6 +295,7 @@ test.describe("removing photos", () => {
   }) => {
     await openPhotos(page, await threePhotos(page));
     await closeButton(page).click(); // red, unedited: no question
+    await expect(heading(page, "green.png")).toBeVisible(); // its neighbour has opened before the next click
     await closeButton(page).click(); // green, unedited
     await expect(heading(page, "blue.png")).toBeVisible();
     await expect(photoList(page)).toHaveCount(0);

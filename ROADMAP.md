@@ -194,7 +194,7 @@ Planned capabilities (all already **recognised and honestly labelled as unavaila
 | Need | Today |
 |---|---|
 | Backend / API layer | None yet. `server.ts` and `start.ts` are SSR entry points only. Planned as a **Rust service**: see Backend track B0–B4 |
-| Provider choice and cost model | Undecided |
+| Provider choice and cost model | **Decided 19 Dec 2026: Ollama (local) for free-form intent**, built in the editor (see `docs/local-ai-ollama.md`). Subject cut-outs still need a separate segmentation engine (not Ollama); hosted providers such as Grok remain an option behind the gateway |
 | API-key custody | Held by the Rust gateway (B3); never in the client bundle |
 | Privacy copy and consent | Needed the first time an image leaves the device |
 | Online/offline UI states | Partly stubbed; "your current edits remain safe" copy already exists |

@@ -9,6 +9,8 @@ export type IntentSuggestion = {
   description: string;
   patch: Partial<Record<AdjustmentKey, number>>;
   requiresCloud?: boolean;
+  /** Set when a local AI model came up with this, so the person can see where it came from. */
+  aiModel?: string;
 };
 
 type Rule = {

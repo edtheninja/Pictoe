@@ -7,6 +7,9 @@ import {
   type IntentSuggestion,
 } from "./parseIntent";
 import { routeCloudIntent } from "./cloudRoute";
+import { askForIntent } from "./aiIntent";
+import { OllamaSettings } from "@/features/ollama/OllamaSettings";
+import { useOllama } from "@/features/ollama/useOllama";
 import { CloudSubject } from "@/features/cloud/CloudSubject";
 import { useCloudCutout } from "@/features/cloud/CloudCutoutContext";
 import { useEditor } from "@/state/editor/EditorContext";
@@ -20,6 +23,11 @@ export function IntentBar() {
   const [value, setValue] = useState("");
   const [suggestions, setSuggestions] = useState<IntentSuggestion[] | null>(null);
   const [cloudOnly, setCloudOnly] = useState<CloudIntent | null>(null);
+  const ollama = useOllama();
+  const [showAiSettings, setShowAiSettings] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const [aiMessage, setAiMessage] = useState<string | null>(null);
+  const asked = useRef<AbortController | null>(null);
   const cloud = useCloudCutout();
   const route = cloudOnly ? routeCloudIntent(cloudOnly.operation, cloud.availability) : null;
   // Cut-outs that came from the cloud, to notice when the one asked for here arrives.
@@ -34,6 +42,7 @@ export function IntentBar() {
   useEffect(() => {
     return () => {
       if (isPreviewingRef.current) cancelInteraction();
+      asked.current?.abort();
     };
   }, [cancelInteraction]);
 
@@ -47,7 +56,44 @@ export function IntentBar() {
     if (auto) setSuggestions([auto]);
   }, [state.analysis, isEdited]);
 
+  /** Asks the person's own Ollama. It only suggests: the result is listed like any other suggestion. */
+  const ask = async (text: string) => {
+    if (previewing) {
+      cancelInteraction();
+      setPreviewing(null);
+    }
+    asked.current?.abort();
+    const controller = new AbortController();
+    asked.current = controller;
+    setAsking(true);
+    setAiMessage(null);
+    setCloudOnly(null);
+    const result = await askForIntent(text, state.analysis, ollama.settings, {
+      signal: controller.signal,
+    });
+    if (controller.signal.aborted) return; // cancelled, or a newer question replaced this one
+    setAsking(false);
+    if (result.ok) {
+      setSuggestions(result.suggestions);
+      if (result.suggestions.length === 0) {
+        setAiMessage(
+          "The model didn't suggest any changes for that. Try describing the look you want.",
+        );
+      }
+    } else {
+      setSuggestions(null);
+      setAiMessage(result.message);
+    }
+  };
+
+  const cancelAsk = () => {
+    asked.current?.abort();
+    setAsking(false);
+  };
+
   const run = (text: string) => {
+    cancelAsk();
+    setAiMessage(null);
     if (previewing) {
       cancelInteraction();
       setPreviewing(null);
@@ -117,7 +163,36 @@ export function IntentBar() {
         >
           Suggest
         </button>
+        {ollama.configured && (
+          <button
+            type="button"
+            onClick={() => void ask(value)}
+            disabled={asking}
+            className="shrink-0 rounded-md border border-border px-sm py-1 text-[12px] text-text-secondary transition-colors duration-150 hover:border-accent/60 hover:text-accent disabled:opacity-50"
+          >
+            Ask AI
+          </button>
+        )}
       </form>
+
+      {asking && (
+        <div className="mt-sm flex items-center justify-between gap-sm text-[12px] text-text-muted">
+          <p role="status">Asking {ollama.settings.model}…</p>
+          <button
+            type="button"
+            onClick={cancelAsk}
+            className="rounded-md px-sm py-1 text-text-secondary transition-colors hover:text-text-primary"
+          >
+            Cancel
+          </button>
+        </div>
+      )}
+
+      {aiMessage && (
+        <p role="status" className="mt-sm text-[13px] text-text-secondary">
+          {aiMessage}
+        </p>
+      )}
 
       {!suggestions && !cloudOnly && (
         <div className="mt-sm flex flex-wrap gap-xs">
@@ -180,9 +255,10 @@ export function IntentBar() {
         </div>
       )}
 
-      {suggestions && suggestions.length === 0 && !cloudOnly && (
+      {suggestions && suggestions.length === 0 && !cloudOnly && !aiMessage && (
         <p className="mt-sm text-[13px] text-text-muted">
           Pictoe didn't recognise that yet. Try words like brighter, warmer, dramatic or sharper.
+          {ollama.configured && " Or press Ask AI to describe it in your own words."}
         </p>
       )}
 
@@ -202,6 +278,9 @@ export function IntentBar() {
                 >
                   <p className="text-[13px] text-text-primary">{s.label}</p>
                   <p className="text-[12px] text-text-muted">{s.description}</p>
+                  {s.aiModel && (
+                    <p className="text-[11px] text-text-muted">Suggested by {s.aiModel}</p>
+                  )}
                   {active && (
                     <p className="mt-1 text-[11px] text-accent">Previewing — tap again to stop</p>
                   )}
@@ -227,6 +306,16 @@ export function IntentBar() {
           })}
         </ul>
       )}
+
+      <button
+        type="button"
+        onClick={() => setShowAiSettings((open) => !open)}
+        aria-expanded={showAiSettings}
+        className="mt-sm text-[12px] text-text-muted transition-colors hover:text-text-secondary"
+      >
+        Local AI (Ollama){ollama.configured ? " · on" : ""}
+      </button>
+      {showAiSettings && <OllamaSettings ollama={ollama} />}
     </div>
   );
 }

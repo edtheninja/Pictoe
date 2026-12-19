@@ -132,7 +132,7 @@ User accounts · social features · collaboration · cloud galleries · template
 | FR-61 | **Live preview** before Apply; Dismiss restores exactly; Apply is one undo step | P0 | ✅ |
 | FR-62 | Suggestion strength scales to the actual image; proactive suggestion on an unedited, genuinely dark/bright photo | P1 | ✅ |
 | FR-63 | Cloud-only requests (object removal, expansion, sky/background replacement, subject isolation) are recognised and clearly labelled as needing a connection | P0 | ✅ |
-| FR-64 | LLM-backed interpretation of free-form intent (same suggest → preview → approve contract) | P2 | ⬜ |
+| FR-64 | LLM-backed interpretation of free-form intent (same suggest → preview → approve contract) | P2 | ✅ (local Ollama; hosted providers later) |
 | FR-65 | Intents that create local areas ("brighten the sky"), dependent on segmentation | P2 | ⬜ |
 
 ### H. Presets
