@@ -99,8 +99,8 @@ User accounts · social features · collaboration · cloud galleries · template
 | FR-20 | 14 non-destructive adjustments, each with slider, numeric value and reset: **Light** (exposure, brightness, contrast, highlights, shadows, whites, blacks) · **Color** (saturation, vibrance, temperature, tint) · **Detail** (clarity, sharpness, blur) | P0 | ✅ |
 | FR-21 | Basic / advanced disclosure within each group | P0 | ✅ |
 | FR-22 | Per-colour-band saturation (red, orange, yellow, green, blue, purple) | P1 | ✅ |
-| FR-23 | Hue and luminance per band, Curves, colour grading | P2 | ⬜ |
-| FR-24 | Luminosity-accurate highlights / shadows / whites / blacks (today: blend-layer approximation) | P2 | ⬜ |
+| FR-23 | Hue and luminance per band, Curves, colour grading | P2 | ✅ |
+| FR-24 | Luminosity-accurate highlights / shadows / whites / blacks | P2 | ✅ |
 | FR-25 | Crop with aspect presets, 90° rotation, horizontal flip | P0 | ✅ |
 
 ### D. Local editing
@@ -109,9 +109,9 @@ User accounts · social features · collaboration · cloud galleries · template
 | FR-30 | Brush-painted areas, multiple layers, each with exposure, contrast, saturation, temperature, plus highlights, shadows, tint, clarity, sharpness | P1 | ✅ |
 | FR-31 | Eraser, adjustable brush size and softness | P1 | ✅ |
 | FR-32 | Area undo/redo (scoped to the Local tool) and persistence across sessions | P1 | ✅ |
-| FR-33 | Gradient and radial masks; invert, duplicate, reorder, rename, show/hide | P2 | ⬜ |
+| FR-33 | Gradient and radial masks; invert, duplicate, reorder, rename, show/hide | P2 | ✅ |
 | FR-34 | Masks remain correctly placed if the crop changes afterwards | P1 | ✅ Strokes are stored relative to the source image (unit-tested; confirm by eye) |
-| FR-35 | More per-area parameters (highlights, shadows, clarity, sharpness, tint) | P2 | ⬜ |
+| FR-35 | More per-area parameters (highlights, shadows, clarity, sharpness, tint) | P2 | ✅ |
 
 ### E. History
 | ID | Requirement | P | Status |
@@ -140,7 +140,7 @@ User accounts · social features · collaboration · cloud galleries · template
 |---|---|---|---|
 | FR-70 | Built-in presets (Warm Film, Moody B&W, Vivid Pop, Cool Blue, Soft Portrait), applied as a full replace | P1 | ✅ |
 | FR-71 | Save and delete personal presets, stored locally | P1 | ✅ |
-| FR-72 | Preset import/export and thumbnails; decide whether presets include local areas | P2 | ⬜ |
+| FR-72 | Preset import/export and thumbnails; decide whether presets include local areas | P2 | ✅ |
 
 ### I. Persistence
 | ID | Requirement | P | Status |
@@ -153,7 +153,7 @@ User accounts · social features · collaboration · cloud galleries · template
 |---|---|---|---|
 | FR-90 | Export JPG, PNG, WebP with quality presets (High / Medium / Small) and a custom 1–100% slider (JPG/WebP); WebP is disabled where the browser can't encode it, and files are named for their real format | P0 | ✅ |
 | FR-91 | Original never modified; local areas included in the exported image | P0 | ✅ |
-| FR-92 | Resolution scaling, filename template, metadata/EXIF option, colour-profile handling | P2 | ⬜ |
+| FR-92 | Resolution scaling, filename template, metadata/EXIF option, colour-profile handling | P2 | ✅ |
 | FR-93 | Batch apply and batch export | P2 | ✅ |
 
 ### K. Heal & cloud

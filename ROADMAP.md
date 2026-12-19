@@ -187,7 +187,7 @@ Planned capabilities (all already **recognised and honestly labelled as unavaila
 - [ ] Sky replacement and background replacement
 - [ ] Subject isolation (segmentation), which can also **auto-generate masks** feeding the M8 mask system
 - [ ] AI-assisted heal (builds on M9's `HealStroke`)
-- [ ] LLM-backed intent interpretation: translate free-form requests into the same *suggest → preview → approve* patch contract. The AI **suggests, the user approves**; nothing is applied silently
+- [x] LLM-backed intent interpretation (**local Ollama built 19 Dec 2026**, see `docs/local-ai-ollama.md`; a hosted provider behind the gateway is not built): translate free-form requests into the same *suggest → preview → approve* patch contract. The AI **suggests, the user approves**; nothing is applied silently
 
 **Prerequisites that do not exist yet** (this is new architecture, not a UI task):
 
