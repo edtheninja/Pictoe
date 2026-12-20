@@ -1,14 +1,14 @@
 import type { SourceImage } from "@/types/editor";
 import { checkImageSize, readImageSize } from "./limits";
 
-export const ACCEPTED_TYPES = ["image/jpeg", "image/jpg", "image/png", "image/webp"];
+export const ACCEPTED_TYPES = ["image/jpeg", "image/jpg", "image/png", "image/webp", "image/avif"];
 
 export class ImageLoadError extends Error {}
 
 export async function loadImageFile(file: File): Promise<SourceImage> {
   if (!ACCEPTED_TYPES.includes(file.type)) {
     throw new ImageLoadError(
-      "Pictoe supports JPG, PNG and WebP images right now. Try another file.",
+      "Pictoe supports JPG, PNG, WebP and AVIF images right now. Try another file.",
     );
   }
 
@@ -28,7 +28,10 @@ export async function loadImageFile(file: File): Promise<SourceImage> {
       img.onerror = () =>
         reject(
           new ImageLoadError(
-            "Pictoe couldn't open this image. It may be damaged — try another one.",
+            file.type === "image/avif"
+              ? // Older browsers can't open AVIF at all, and a damaged file fails the same way.
+                "This browser couldn't open this AVIF image. It may be damaged, or this browser may be too old to read AVIF. Try another browser, or save the photo as JPG, PNG or WebP."
+              : "Pictoe couldn't open this image. It may be damaged — try another one.",
           ),
         );
       img.src = url;

@@ -54,7 +54,7 @@ export function EditorHeader() {
           ref={addInput}
           type="file"
           multiple
-          accept="image/jpeg,image/png,image/webp"
+          accept="image/jpeg,image/png,image/webp,image/avif"
           className="hidden"
           aria-label="Photos to add"
           tabIndex={-1}

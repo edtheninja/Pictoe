@@ -1,5 +1,6 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { ImageLoadError, loadImageFile } from "./load";
+import { ACCEPTED_TYPES, ImageLoadError, loadImageFile } from "./load";
 import {
   MAX_CANVAS_SIDE,
   MAX_IMAGE_PIXELS,
@@ -181,6 +182,80 @@ describe("loadImageFile", () => {
 
   it("still rejects unsupported file types first", async () => {
     const gif = new File([new Uint8Array([71, 73, 70])], "a.gif", { type: "image/gif" });
-    await expect(loadImageFile(gif)).rejects.toThrow(/supports JPG, PNG and WebP/);
+    await expect(loadImageFile(gif)).rejects.toThrow(/supports JPG, PNG, WebP and AVIF/);
+  });
+});
+
+describe("AVIF", () => {
+  const fixture = (name: string) =>
+    new Uint8Array(readFileSync(new URL(`../../../e2e/fixtures/${name}`, import.meta.url)));
+  const text = (s: string) => [...s].map((c) => c.charCodeAt(0));
+  const u32 = (n: number) => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
+  /** A box: its size, its 4-letter type, then the contents. */
+  const box = (type: string, ...contents: number[][]) => {
+    const body = contents.flat();
+    return [...u32(8 + body.length), ...text(type), ...body];
+  };
+  const ispe = (w: number, h: number) => box("ispe", [0, 0, 0, 0], u32(w), u32(h));
+  const ftyp = (major: string, ...compatible: string[]) =>
+    box("ftyp", text(major), u32(0), ...compatible.map(text));
+  const avif = (...parts: number[][]) => new Uint8Array(parts.flat());
+
+  it("reads the size of real AVIF files from their header", () => {
+    expect(readImageSize(fixture("red-120x80.avif"))).toEqual({ width: 120, height: 80 });
+    expect(readImageSize(fixture("red-blue-160x100.avif"))).toEqual({ width: 160, height: 100 });
+  });
+
+  it("takes the largest picture when a file has several sizes (tiles, thumbnails)", () => {
+    const bytes = avif(
+      ftyp("avif", "mif1"),
+      box("meta", ispe(64, 48), ispe(4000, 3000), ispe(160, 120)),
+    );
+    expect(readImageSize(bytes)).toEqual({ width: 4000, height: 3000 });
+  });
+
+  it("recognises an AVIF whose AVIF brand is only a compatible one", () => {
+    expect(readImageSize(avif(ftyp("mif1", "miaf", "avif"), box("meta", ispe(300, 200))))).toEqual({
+      width: 300,
+      height: 200,
+    });
+    expect(readImageSize(avif(ftyp("avis", "msf1"), box("meta", ispe(10, 20))))).toEqual({
+      width: 10,
+      height: 20,
+    });
+  });
+
+  it("does not claim files that are not AVIF (HEIC has the same box layout)", () => {
+    expect(readImageSize(avif(ftyp("heic", "mif1"), box("meta", ispe(100, 100))))).toBeNull();
+    expect(readImageSize(avif(ftyp("mp42", "isom"), box("meta", ispe(100, 100))))).toBeNull();
+  });
+
+  it("gives nothing when the size isn't there, rather than guessing", () => {
+    expect(readImageSize(avif(ftyp("avif")))).toBeNull(); // no ispe
+    expect(readImageSize(avif(ftyp("avif", "mif1"), box("meta", ispe(0, 50))))).toBeNull(); // zero size
+    expect(readImageSize(fixture("red-120x80.avif").slice(0, 60))).toBeNull(); // cut off before it
+    expect(readImageSize(avif(u32(20), text("ftyp"), text("junk")))).toBeNull();
+  });
+
+  it("opens a real AVIF's size check (it is not too large)", () => {
+    const size = readImageSize(fixture("red-120x80.avif"))!;
+    expect(checkImageSize(size.width, size.height)).toEqual({ ok: true });
+  });
+
+  it("refuses an AVIF that claims to be enormous, before any decoding", async () => {
+    const bomb = avif(
+      ftyp("avif", "mif1"),
+      box("meta", ispe(60_000, 60_000)),
+      box("mdat", [1, 2, 3]),
+    );
+    const file = new File([bomb as BlobPart], "bomb.avif", { type: "image/avif" });
+    await expect(loadImageFile(file)).rejects.toBeInstanceOf(ImageLoadError);
+    await expect(loadImageFile(file)).rejects.toThrow(
+      /larger than Pictoe can open|more than a browser can handle/,
+    );
+  });
+
+  it("is a type Pictoe accepts", () => {
+    expect(ACCEPTED_TYPES).toContain("image/avif");
   });
 });

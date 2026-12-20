@@ -43,7 +43,7 @@ const le24 = (b: Uint8Array, i: number) => le16(b, i) | ((b[i + 2] ?? 0) << 16);
 const ascii = (b: Uint8Array, i: number, n: number) => String.fromCharCode(...b.slice(i, i + n));
 
 /**
- * Reads width and height straight from a JPEG, PNG or WebP header without decoding it.
+ * Reads width and height straight from a JPEG, PNG, WebP or AVIF header without decoding it.
  * Returns null when the bytes are not a recognisable image or are cut off before the size.
  */
 export function readImageSize(b: Uint8Array): { width: number; height: number } | null {
@@ -89,5 +89,41 @@ export function readImageSize(b: Uint8Array): { width: number; height: number } 
       return { width: le24(b, 24) + 1, height: le24(b, 27) + 1 };
     }
   }
+  // AVIF: an ISO box file that starts with an "ftyp" box naming an AVIF brand.
+  if (isAvif(b)) return readAvifSize(b);
   return null;
+}
+
+const be32u = (b: Uint8Array, i: number) =>
+  ((b[i] ?? 0) * 0x1000000 + ((b[i + 1] ?? 0) << 16) + ((b[i + 2] ?? 0) << 8) + (b[i + 3] ?? 0)) >>>
+  0;
+
+/** An "ftyp" box whose major or compatible brands include "avif" (a still) or "avis" (a sequence). */
+function isAvif(b: Uint8Array): boolean {
+  if (b.length < 16 || ascii(b, 4, 4) !== "ftyp") return false;
+  const end = Math.min(b.length, Math.max(16, be32u(b, 0)));
+  for (let i = 8; i + 4 <= end; i += i === 8 ? 8 : 4) {
+    // Bytes 8-11 are the major brand, 12-15 the minor version (not a brand), then compatible brands.
+    const brand = ascii(b, i, 4);
+    if (brand === "avif" || brand === "avis") return true;
+  }
+  return false;
+}
+
+/**
+ * The picture's size is in an "ispe" (image spatial extents) box inside the metadata, which comes
+ * before the pixel data. A file can hold several (a grid's tiles, thumbnails), so the largest is
+ * taken: for a size guard, the cautious reading is the right one.
+ */
+function readAvifSize(b: Uint8Array): { width: number; height: number } | null {
+  let best: { width: number; height: number } | null = null;
+  for (let i = 4; i + 16 <= b.length; i++) {
+    if (b[i] !== 0x69 || ascii(b, i, 4) !== "ispe") continue;
+    // The box is: size(4) "ispe"(4) version+flags(4) width(4) height(4).
+    const width = be32u(b, i + 8);
+    const height = be32u(b, i + 12);
+    if (width < 1 || height < 1) continue;
+    if (!best || width * height > best.width * best.height) best = { width, height };
+  }
+  return best;
 }

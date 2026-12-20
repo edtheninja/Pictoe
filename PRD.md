@@ -84,7 +84,7 @@ User accounts · social features · collaboration · cloud galleries · template
 | FR-01 | Import JPG, PNG, WebP via picker or drag-and-drop, with human-readable errors | P0 | ✅ |
 | FR-02 | Empty state shows no editing controls; empty and editing states are separate | P0 | ✅ |
 | FR-03 | Visible loading state during import; no double-submit | P1 | ✅ |
-| FR-04 | Additional formats (HEIC, AVIF, TIFF, RAW) | P2 | ⬜ |
+| FR-04 | Additional formats (HEIC, AVIF, TIFF, RAW) | P2 | 🟡 AVIF import done (Dec 2026); HEIC, TIFF and RAW not |
 
 ### B. Canvas
 | ID | Requirement | P | Status |

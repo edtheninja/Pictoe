@@ -221,7 +221,7 @@ export function BatchDialog({
                     Choose photos
                   </button>
                   <p className="text-[12px] text-text-muted">
-                    or drop them here. JPG, PNG or WebP, up to {MAX_BATCH_PHOTOS} at a time.
+                    or drop them here. JPG, PNG, WebP or AVIF, up to {MAX_BATCH_PHOTOS} at a time.
                   </p>
                   <input
                     ref={fileInput}

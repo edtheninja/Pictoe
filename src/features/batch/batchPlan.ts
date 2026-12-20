@@ -30,7 +30,7 @@ export function planBatch<T extends FileLike>(files: readonly T[]): BatchPlan<T>
   const skipped: BatchPlan<T>["skipped"] = [];
   for (const file of files) {
     if (!ACCEPTED_TYPES.includes(file.type)) {
-      skipped.push({ name: file.name, reason: "Not a JPG, PNG or WebP photo." });
+      skipped.push({ name: file.name, reason: "Not a JPG, PNG, WebP or AVIF photo." });
     } else if (accepted.length >= MAX_BATCH_PHOTOS) {
       skipped.push({
         name: file.name,
