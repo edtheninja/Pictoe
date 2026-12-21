@@ -221,13 +221,14 @@ export function BatchDialog({
                     Choose photos
                   </button>
                   <p className="text-[12px] text-text-muted">
-                    or drop them here. JPG, PNG, WebP or AVIF, up to {MAX_BATCH_PHOTOS} at a time.
+                    or drop them here. JPG, PNG, WebP, AVIF or TIFF, up to {MAX_BATCH_PHOTOS} at a
+                    time.
                   </p>
                   <input
                     ref={fileInput}
                     type="file"
                     multiple
-                    accept={ACCEPTED_TYPES.join(",")}
+                    accept={`${ACCEPTED_TYPES.join(",")},.tif,.tiff`}
                     aria-label="Choose photos"
                     className="sr-only"
                     tabIndex={-1}

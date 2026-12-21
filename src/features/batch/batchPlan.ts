@@ -5,7 +5,7 @@
  * until the zip is made), so it has a ceiling, and the ceiling is said out loud rather than the
  * tab being left to run out of memory.
  */
-import { ACCEPTED_TYPES } from "@/engine/image/load";
+import { isAcceptedFile } from "@/engine/image/load";
 
 /** The most photos one batch takes. */
 export const MAX_BATCH_PHOTOS = 50;
@@ -29,8 +29,8 @@ export function planBatch<T extends FileLike>(files: readonly T[]): BatchPlan<T>
   const accepted: T[] = [];
   const skipped: BatchPlan<T>["skipped"] = [];
   for (const file of files) {
-    if (!ACCEPTED_TYPES.includes(file.type)) {
-      skipped.push({ name: file.name, reason: "Not a JPG, PNG, WebP or AVIF photo." });
+    if (!isAcceptedFile(file)) {
+      skipped.push({ name: file.name, reason: "Not a JPG, PNG, WebP, AVIF or TIFF photo." });
     } else if (accepted.length >= MAX_BATCH_PHOTOS) {
       skipped.push({
         name: file.name,

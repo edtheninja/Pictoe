@@ -105,9 +105,11 @@ test("a damaged AVIF says so, and names AVIF", async ({ page }) => {
   await expect(page.locator(IMAGE)).toHaveCount(0);
 });
 
-test("other file types are still refused, and the message lists AVIF", async ({ page }) => {
+test("other file types are still refused, and the message lists the supported types", async ({
+  page,
+}) => {
   await open(page, { name: "a.gif", mimeType: "image/gif", buffer: Buffer.from("GIF89a") });
   await expect(
-    page.getByText("Pictoe supports JPG, PNG, WebP and AVIF images right now."),
+    page.getByText("Pictoe supports JPG, PNG, WebP, AVIF and TIFF images right now."),
   ).toBeVisible();
 });

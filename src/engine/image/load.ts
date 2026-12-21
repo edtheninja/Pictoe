@@ -1,15 +1,49 @@
 import type { SourceImage } from "@/types/editor";
 import { checkImageSize, readImageSize } from "./limits";
+import { convertTiffToPng, looksLikeTiff, TiffError } from "./tiff";
 
-export const ACCEPTED_TYPES = ["image/jpeg", "image/jpg", "image/png", "image/webp", "image/avif"];
+export const ACCEPTED_TYPES = [
+  "image/jpeg",
+  "image/jpg",
+  "image/png",
+  "image/webp",
+  "image/avif",
+  "image/tiff",
+];
+
+/**
+ * Whether a file is one Pictoe can open, by what the browser says it is. Some systems give a TIFF
+ * no type at all, so an empty type is accepted when the name ends in .tif or .tiff.
+ */
+export function isAcceptedFile(file: Pick<File, "type" | "name">): boolean {
+  return ACCEPTED_TYPES.includes(file.type) || (file.type === "" && /\.tiff?$/i.test(file.name));
+}
 
 export class ImageLoadError extends Error {}
 
-export async function loadImageFile(file: File): Promise<SourceImage> {
-  if (!ACCEPTED_TYPES.includes(file.type)) {
+export async function loadImageFile(original: File): Promise<SourceImage> {
+  if (!isAcceptedFile(original)) {
     throw new ImageLoadError(
-      "Pictoe supports JPG, PNG, WebP and AVIF images right now. Try another file.",
+      "Pictoe supports JPG, PNG, WebP, AVIF and TIFF images right now. Try another file.",
     );
+  }
+
+  // A TIFF can't be drawn by a browser, so it becomes a lossless PNG first (its size is checked
+  // before it is decoded). From here on the photo is that PNG.
+  let file = original;
+  if (looksLikeTiff(new Uint8Array(await original.slice(0, 8).arrayBuffer()))) {
+    try {
+      file = await convertTiffToPng(original);
+    } catch (error) {
+      throw new ImageLoadError(
+        error instanceof TiffError
+          ? error.message
+          : "Pictoe couldn't convert this TIFF. Try saving it as a JPG or PNG.",
+      );
+    }
+  } else if (original.type === "image/tiff" || original.type === "") {
+    // Called a TIFF (or given no type) but not one.
+    throw new ImageLoadError("Pictoe couldn't open this file as a TIFF. It may be damaged.");
   }
 
   // Check the size from the file header first, so a huge (or deliberately misleading) image is

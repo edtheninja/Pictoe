@@ -5,12 +5,14 @@ const photo = (name: string, size = 1_000_000, type = "image/jpeg") => ({ name, 
 const many = (n: number) => Array.from({ length: n }, (_, i) => photo(`p${i}.jpg`));
 
 describe("planBatch", () => {
-  it("takes JPG, PNG, WebP and AVIF photos, in the order they were chosen", () => {
+  it("takes JPG, PNG, WebP, AVIF and TIFF photos, in the order they were chosen", () => {
     const files = [
       photo("a.jpg"),
       photo("b.png", 10, "image/png"),
       photo("c.webp", 10, "image/webp"),
       photo("d.avif", 10, "image/avif"),
+      photo("e.tif", 10, "image/tiff"),
+      photo("f.tiff", 10, ""), // some systems give a TIFF no type
     ];
     const plan = planBatch(files);
     expect(plan.accepted).toEqual(files);
@@ -23,19 +25,19 @@ describe("planBatch", () => {
       photo("notes.pdf", 10, "application/pdf"),
       photo("a.jpg"),
       photo("clip.mp4", 10, "video/mp4"),
-      photo("scan.tiff", 10, "image/tiff"),
+      photo("anim.gif", 10, "image/gif"),
       photo("mystery", 10, ""),
     ]);
     expect(plan.accepted.map((f) => f.name)).toEqual(["a.jpg"]);
     expect(plan.skipped.map((s) => s.name)).toEqual([
       "notes.pdf",
       "clip.mp4",
-      "scan.tiff",
+      "anim.gif",
       "mystery",
     ]);
-    expect(plan.skipped.every((s) => s.reason === "Not a JPG, PNG, WebP or AVIF photo.")).toBe(
-      true,
-    );
+    expect(
+      plan.skipped.every((s) => s.reason === "Not a JPG, PNG, WebP, AVIF or TIFF photo."),
+    ).toBe(true);
   });
 
   it("takes the first 50 and names the rest, rather than failing or silently dropping them", () => {

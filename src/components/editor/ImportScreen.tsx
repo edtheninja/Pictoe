@@ -49,7 +49,7 @@ export function ImportScreen() {
               Choose a photo from your device or drop one into Pictoe to begin editing.
             </p>
             <p className="mt-3 text-xs tracking-[0.12em] text-text-muted">
-              JPG · PNG · WebP · AVIF
+              JPG · PNG · WebP · AVIF · TIFF
             </p>
           </div>
         </div>
@@ -131,7 +131,7 @@ export function ImportScreen() {
             ref={inputRef}
             type="file"
             multiple
-            accept="image/jpeg,image/png,image/webp,image/avif"
+            accept="image/jpeg,image/png,image/webp,image/avif,image/tiff,.tif,.tiff"
             className="sr-only"
             aria-label="Choose an image to edit"
             onChange={(event) => {
