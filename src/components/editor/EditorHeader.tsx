@@ -1,5 +1,6 @@
 import { useRef } from "react";
 import { ArrowLeft, ImagePlus, Redo2, Undo2, X } from "lucide-react";
+import { ACCEPT_ATTRIBUTE } from "@/engine/image/load";
 import { useEditor } from "@/state/editor/EditorContext";
 import { ExportControl } from "@/components/editor/ExportControl";
 import { HistoryPanel } from "@/components/editor/HistoryPanel";
@@ -54,7 +55,7 @@ export function EditorHeader() {
           ref={addInput}
           type="file"
           multiple
-          accept="image/jpeg,image/png,image/webp,image/avif,image/tiff,.tif,.tiff"
+          accept={ACCEPT_ATTRIBUTE}
           className="hidden"
           aria-label="Photos to add"
           tabIndex={-1}

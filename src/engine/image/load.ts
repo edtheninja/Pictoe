@@ -1,5 +1,6 @@
 import type { SourceImage } from "@/types/editor";
-import { checkImageSize, readImageSize } from "./limits";
+import { convertHeicToJpeg, HeicError } from "./heic";
+import { checkImageSize, isHeic, readImageSize } from "./limits";
 import { convertTiffToPng, looksLikeTiff, TiffError } from "./tiff";
 
 export const ACCEPTED_TYPES = [
@@ -9,14 +10,22 @@ export const ACCEPTED_TYPES = [
   "image/webp",
   "image/avif",
   "image/tiff",
+  "image/heic",
+  "image/heif",
 ];
+
+/** For file pickers. Extensions are listed too, for systems that give these files no type. */
+export const ACCEPT_ATTRIBUTE = `${ACCEPTED_TYPES.join(",")},.tif,.tiff,.heic,.heif`;
 
 /**
  * Whether a file is one Pictoe can open, by what the browser says it is. Some systems give a TIFF
- * no type at all, so an empty type is accepted when the name ends in .tif or .tiff.
+ * or HEIC no type at all, so an empty type is accepted when the name has one of their extensions.
  */
 export function isAcceptedFile(file: Pick<File, "type" | "name">): boolean {
-  return ACCEPTED_TYPES.includes(file.type) || (file.type === "" && /\.tiff?$/i.test(file.name));
+  return (
+    ACCEPTED_TYPES.includes(file.type) ||
+    (file.type === "" && /\.(tiff?|hei[cf])$/i.test(file.name))
+  );
 }
 
 export class ImageLoadError extends Error {}
@@ -24,14 +33,29 @@ export class ImageLoadError extends Error {}
 export async function loadImageFile(original: File): Promise<SourceImage> {
   if (!isAcceptedFile(original)) {
     throw new ImageLoadError(
-      "Pictoe supports JPG, PNG, WebP, AVIF and TIFF images right now. Try another file.",
+      "Pictoe supports JPG, PNG, WebP, AVIF, TIFF and HEIC (in Safari) images right now. Try another file.",
     );
   }
 
   // A TIFF can't be drawn by a browser, so it becomes a lossless PNG first (its size is checked
   // before it is decoded). From here on the photo is that PNG.
   let file = original;
-  if (looksLikeTiff(new Uint8Array(await original.slice(0, 8).arrayBuffer()))) {
+  const start = new Uint8Array(await original.slice(0, 262144).arrayBuffer());
+  if (isHeic(start)) {
+    // Checked before decoding, like every other format.
+    const size = readImageSize(start);
+    if (size) {
+      const check = checkImageSize(size.width, size.height);
+      if (!check.ok) throw new ImageLoadError(check.message);
+    }
+    try {
+      file = await convertHeicToJpeg(original);
+    } catch (error) {
+      throw new ImageLoadError(
+        error instanceof HeicError ? error.message : "Pictoe couldn't convert this HEIC photo.",
+      );
+    }
+  } else if (looksLikeTiff(start)) {
     try {
       file = await convertTiffToPng(original);
     } catch (error) {

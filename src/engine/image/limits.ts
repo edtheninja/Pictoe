@@ -43,7 +43,7 @@ const le24 = (b: Uint8Array, i: number) => le16(b, i) | ((b[i + 2] ?? 0) << 16);
 const ascii = (b: Uint8Array, i: number, n: number) => String.fromCharCode(...b.slice(i, i + n));
 
 /**
- * Reads width and height straight from a JPEG, PNG, WebP or AVIF header without decoding it.
+ * Reads width and height straight from a JPEG, PNG, WebP, AVIF or HEIC header without decoding it.
  * Returns null when the bytes are not a recognisable image or are cut off before the size.
  */
 export function readImageSize(b: Uint8Array): { width: number; height: number } | null {
@@ -90,7 +90,8 @@ export function readImageSize(b: Uint8Array): { width: number; height: number } 
     }
   }
   // AVIF: an ISO box file that starts with an "ftyp" box naming an AVIF brand.
-  if (isAvif(b)) return readAvifSize(b);
+  // HEIC uses the same boxes, so its size is read the same way.
+  if (isAvif(b) || isHeic(b)) return readIspeSize(b);
   return null;
 }
 
@@ -100,12 +101,21 @@ const be32u = (b: Uint8Array, i: number) =>
 
 /** An "ftyp" box whose major or compatible brands include "avif" (a still) or "avis" (a sequence). */
 function isAvif(b: Uint8Array): boolean {
+  return hasBrand(b, ["avif", "avis"]);
+}
+
+/** A HEIF still holding HEVC pictures, as iPhones save them. AVIF shares "mif1", so it is ruled out. */
+export function isHeic(b: Uint8Array): boolean {
+  return !isAvif(b) && hasBrand(b, ["heic", "heix", "heim", "heis", "mif1"]);
+}
+
+function hasBrand(b: Uint8Array, brands: string[]): boolean {
   if (b.length < 16 || ascii(b, 4, 4) !== "ftyp") return false;
   const end = Math.min(b.length, Math.max(16, be32u(b, 0)));
   for (let i = 8; i + 4 <= end; i += i === 8 ? 8 : 4) {
     // Bytes 8-11 are the major brand, 12-15 the minor version (not a brand), then compatible brands.
     const brand = ascii(b, i, 4);
-    if (brand === "avif" || brand === "avis") return true;
+    if (brands.includes(brand)) return true;
   }
   return false;
 }
@@ -115,7 +125,7 @@ function isAvif(b: Uint8Array): boolean {
  * before the pixel data. A file can hold several (a grid's tiles, thumbnails), so the largest is
  * taken: for a size guard, the cautious reading is the right one.
  */
-function readAvifSize(b: Uint8Array): { width: number; height: number } | null {
+function readIspeSize(b: Uint8Array): { width: number; height: number } | null {
   let best: { width: number; height: number } | null = null;
   for (let i = 4; i + 16 <= b.length; i++) {
     if (b[i] !== 0x69 || ascii(b, i, 4) !== "ispe") continue;

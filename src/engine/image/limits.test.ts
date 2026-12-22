@@ -182,7 +182,9 @@ describe("loadImageFile", () => {
 
   it("still rejects unsupported file types first", async () => {
     const gif = new File([new Uint8Array([71, 73, 70])], "a.gif", { type: "image/gif" });
-    await expect(loadImageFile(gif)).rejects.toThrow(/supports JPG, PNG, WebP, AVIF and TIFF/);
+    await expect(loadImageFile(gif)).rejects.toThrow(
+      /supports JPG, PNG, WebP, AVIF, TIFF and HEIC/,
+    );
   });
 });
 
@@ -225,8 +227,7 @@ describe("AVIF", () => {
     });
   });
 
-  it("does not claim files that are not AVIF (HEIC has the same box layout)", () => {
-    expect(readImageSize(avif(ftyp("heic", "mif1"), box("meta", ispe(100, 100))))).toBeNull();
+  it("does not claim videos, which have the same box layout", () => {
     expect(readImageSize(avif(ftyp("mp42", "isom"), box("meta", ispe(100, 100))))).toBeNull();
   });
 

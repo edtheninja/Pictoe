@@ -14,7 +14,7 @@ import { copyLook, describeLook, isPlainLook } from "@/engine/image/editClipboar
 import type { StoredPreset } from "@/engine/storage/presets";
 import type { ExportFormat, ExportQuality } from "@/types/editor";
 import { BUILTIN_PRESETS } from "@/features/presets/builtinPresets";
-import { ACCEPTED_TYPES } from "@/engine/image/load";
+import { ACCEPT_ATTRIBUTE } from "@/engine/image/load";
 import {
   BATCH_SIZE_CHOICES,
   batchSizeSetting,
@@ -221,14 +221,14 @@ export function BatchDialog({
                     Choose photos
                   </button>
                   <p className="text-[12px] text-text-muted">
-                    or drop them here. JPG, PNG, WebP, AVIF or TIFF, up to {MAX_BATCH_PHOTOS} at a
-                    time.
+                    or drop them here. JPG, PNG, WebP, AVIF, TIFF or HEIC (Safari), up to{" "}
+                    {MAX_BATCH_PHOTOS} at a time.
                   </p>
                   <input
                     ref={fileInput}
                     type="file"
                     multiple
-                    accept={`${ACCEPTED_TYPES.join(",")},.tif,.tiff`}
+                    accept={ACCEPT_ATTRIBUTE}
                     aria-label="Choose photos"
                     className="sr-only"
                     tabIndex={-1}
