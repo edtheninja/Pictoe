@@ -7,7 +7,7 @@ import { ColorGrading } from "./ColorGrading";
 /**
  * Progressive disclosure: basic controls first, advanced revealed on demand.
  */
-export function AdjustmentGroup({ group }: { group: "light" | "color" | "detail" }) {
+export function AdjustmentGroup({ group }: { group: "light" | "color" | "detail" | "effects" }) {
   const [showAdvanced, setShowAdvanced] = useState(false);
   const defs = ADJUSTMENT_DEFS.filter((d) => d.group === group);
   const basic = defs.filter((d) => d.level === "basic");

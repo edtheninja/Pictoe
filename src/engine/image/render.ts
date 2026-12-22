@@ -16,6 +16,7 @@ import {
   type SizeSetting,
 } from "./exportSize";
 import { exportWithFallback, type ExportResult } from "./exportFallback";
+import { applyEffects } from "./effects";
 import { healedSource } from "./healedSource";
 import { MaskCache } from "./maskCache";
 import { scaledSize } from "./outputScale";
@@ -468,6 +469,15 @@ function renderPipeline(
       for (const layer of maskLayers) {
         applyMaskLayer(ctx, target, w, h, layer, cached, frame);
       }
+    });
+  }
+
+  const { vignette, grain } = edit.adjustments;
+  if (vignette || grain) {
+    timed("effects", () => {
+      const pixels = ctx.getImageData(0, 0, w, h);
+      applyEffects(pixels.data, w, h, vignette, grain);
+      ctx.putImageData(pixels, 0, 0);
     });
   }
 

@@ -15,6 +15,9 @@ export type Adjustments = {
   sharpness: number;
   clarity: number;
   blur: number;
+  // Effects, applied to the finished (cropped) frame.
+  vignette: number;
+  grain: number;
   // Colour mixer: hue, saturation and luminance for each of six colour bands.
   hueRed: number;
   hueOrange: number;
@@ -120,7 +123,16 @@ export type EditState = {
 export type Viewport = { zoom: number; panX: number; panY: number };
 
 export type ToolId =
-  "adjust" | "color" | "detail" | "curves" | "crop" | "heal" | "intent" | "presets" | "mask";
+  | "adjust"
+  | "color"
+  | "detail"
+  | "curves"
+  | "crop"
+  | "heal"
+  | "intent"
+  | "presets"
+  | "mask"
+  | "effects";
 
 export type SourceImage = {
   element: HTMLImageElement;
@@ -166,6 +178,8 @@ export const DEFAULT_ADJUSTMENTS: Adjustments = {
   sharpness: 0,
   clarity: 0,
   blur: 0,
+  vignette: 0,
+  grain: 0,
   hueRed: 0,
   hueOrange: 0,
   hueYellow: 0,
@@ -220,7 +234,7 @@ export type AdjustmentDef = {
   min: number;
   max: number;
   step: number;
-  group: "light" | "color" | "detail" | "bands" | "grading";
+  group: "light" | "color" | "detail" | "effects" | "bands" | "grading";
   /** Progressive disclosure level */
   level: "basic" | "advanced";
 };
@@ -405,6 +419,16 @@ export const ADJUSTMENT_DEFS: AdjustmentDef[] = [
     level: "basic",
   },
   { key: "blur", label: "Blur", min: 0, max: 100, step: 1, group: "detail", level: "advanced" },
+  {
+    key: "vignette",
+    label: "Vignette",
+    min: -100,
+    max: 100,
+    step: 1,
+    group: "effects",
+    level: "basic",
+  },
+  { key: "grain", label: "Grain", min: 0, max: 100, step: 1, group: "effects", level: "basic" },
   ...BAND_DEFS,
   ...GRADE_DEFS,
 ];

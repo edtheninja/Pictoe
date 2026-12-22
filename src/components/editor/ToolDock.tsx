@@ -1,4 +1,5 @@
 import {
+  Aperture,
   Brush,
   Contrast,
   Crop,
@@ -16,6 +17,7 @@ const TOOLS: { id: ToolId; label: string; icon: React.ComponentType<{ className?
   { id: "adjust", label: "Adjust", icon: Contrast },
   { id: "color", label: "Color", icon: Droplet },
   { id: "detail", label: "Detail", icon: Focus },
+  { id: "effects", label: "Effects", icon: Aperture },
   { id: "curves", label: "Curves", icon: Spline },
   { id: "crop", label: "Crop", icon: Crop },
   { id: "mask", label: "Local", icon: Brush },

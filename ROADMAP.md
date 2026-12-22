@@ -332,6 +332,16 @@ Port the heaviest pixel loops (sharpen, colour-band saturation, mask compositing
 
 ---
 
+## Advanced editing (agreed 22 Dec 2026)
+
+- [x] Effects: vignette and grain
+- [ ] Effects: dehaze and texture
+- [ ] Histogram, clipping warnings, auto tone
+- [ ] Straighten, then perspective
+- [ ] Masks by brightness or colour range
+- [ ] Noise reduction
+- [ ] Layers, text, blend modes (design document and decision first)
+
 ## 8. Explicitly out of scope
 
 Carried over from the original product brief and still true:

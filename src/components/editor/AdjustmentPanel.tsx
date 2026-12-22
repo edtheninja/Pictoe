@@ -12,6 +12,7 @@ const TITLES: Record<string, string> = {
   adjust: "Light",
   color: "Color",
   detail: "Detail",
+  effects: "Effects",
   curves: "Curves",
   crop: "Crop & rotate",
   heal: "Heal",
@@ -53,6 +54,7 @@ export function AdjustmentPanel() {
         {tool === "adjust" && <AdjustmentGroup group="light" />}
         {tool === "color" && <AdjustmentGroup group="color" />}
         {tool === "detail" && <AdjustmentGroup group="detail" />}
+        {tool === "effects" && <AdjustmentGroup group="effects" />}
         {tool === "curves" && <CurvesPanel />}
         {tool === "crop" && <CropTool />}
         {tool === "intent" && <IntentBar />}
