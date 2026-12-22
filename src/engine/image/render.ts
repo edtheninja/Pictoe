@@ -472,11 +472,19 @@ function renderPipeline(
     });
   }
 
+<<<<<<< ours
   const { vignette, grain } = edit.adjustments;
   if (vignette || grain) {
     timed("effects", () => {
       const pixels = ctx.getImageData(0, 0, w, h);
       applyEffects(pixels.data, w, h, vignette, grain);
+=======
+  const { dehaze, texture, vignette, grain } = edit.adjustments;
+  if (dehaze || texture || vignette || grain) {
+    timed("effects", () => {
+      const pixels = ctx.getImageData(0, 0, w, h);
+      applyEffects(pixels.data, w, h, { dehaze, texture, vignette, grain });
+>>>>>>> theirs
       ctx.putImageData(pixels, 0, 0);
     });
   }

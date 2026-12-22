@@ -16,6 +16,11 @@ export type Adjustments = {
   clarity: number;
   blur: number;
   // Effects, applied to the finished (cropped) frame.
+<<<<<<< ours
+=======
+  dehaze: number;
+  texture: number;
+>>>>>>> theirs
   vignette: number;
   grain: number;
   // Colour mixer: hue, saturation and luminance for each of six colour bands.
@@ -178,6 +183,11 @@ export const DEFAULT_ADJUSTMENTS: Adjustments = {
   sharpness: 0,
   clarity: 0,
   blur: 0,
+<<<<<<< ours
+=======
+  dehaze: 0,
+  texture: 0,
+>>>>>>> theirs
   vignette: 0,
   grain: 0,
   hueRed: 0,
@@ -420,6 +430,27 @@ export const ADJUSTMENT_DEFS: AdjustmentDef[] = [
   },
   { key: "blur", label: "Blur", min: 0, max: 100, step: 1, group: "detail", level: "advanced" },
   {
+<<<<<<< ours
+=======
+    key: "dehaze",
+    label: "Dehaze",
+    min: -100,
+    max: 100,
+    step: 1,
+    group: "effects",
+    level: "basic",
+  },
+  {
+    key: "texture",
+    label: "Texture",
+    min: -100,
+    max: 100,
+    step: 1,
+    group: "effects",
+    level: "basic",
+  },
+  {
+>>>>>>> theirs
     key: "vignette",
     label: "Vignette",
     min: -100,

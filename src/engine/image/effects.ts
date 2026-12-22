@@ -16,17 +16,112 @@ function noise(x: number, y: number): number {
   return ((h ^ (h >>> 16)) >>> 0) / 0x7fffffff - 1;
 }
 
+<<<<<<< ours
 /**
  * Changes RGBA pixels in place. `vignette` is -100 (dark edges) to 100 (light edges); `grain` is 0
  * to 100. Alpha is left alone.
+=======
+/** Average of each pixel's neighbourhood, one row pass then one column pass. */
+function boxBlur(src: Uint8ClampedArray, width: number, height: number, radius: number) {
+  const pass = (
+    from: Uint8ClampedArray,
+    lines: number,
+    length: number,
+    next: number,
+    step: number,
+  ) => {
+    const out = new Uint8ClampedArray(from.length);
+    const size = radius * 2 + 1;
+    for (let line = 0; line < lines; line++) {
+      const start = line * next;
+      const at = (i: number) => from[start + Math.min(length - 1, Math.max(0, i)) * step]!;
+      let sum = 0;
+      for (let i = -radius; i <= radius; i++) sum += at(i);
+      for (let i = 0; i < length; i++) {
+        out[start + i * step] = sum / size;
+        sum += at(i + radius + 1) - at(i - radius);
+      }
+    }
+    return out;
+  };
+  return pass(pass(src, height, width, width, 1), width, height, 1, width);
+}
+
+/**
+ * Removes (positive) or adds (negative) haze. Haze lifts even the darkest colour channel, so the
+ * smoothed darkest channel says how much veil to take off. It never takes more than a pixel has.
+ */
+function dehazePixels(data: Uint8ClampedArray, width: number, height: number, amount: number) {
+  const darkest = new Uint8ClampedArray(width * height);
+  const counts = new Array<number>(256).fill(0);
+  for (let p = 0, i = 0; p < darkest.length; p++, i += 4) {
+    darkest[p] = Math.min(data[i]!, data[i + 1]!, data[i + 2]!);
+    counts[darkest[p]!]!++;
+  }
+  // The colour of the haze: near the brightest of the darkest channel, but never dim.
+  let air = 255;
+  for (let seen = 0; air > 160; air--) {
+    seen += counts[air]!;
+    if (seen > darkest.length * 0.01) break;
+  }
+  const k = amount / 100;
+  const veil =
+    k > 0 ? boxBlur(darkest, width, height, Math.round(Math.max(width, height) / 40)) : null;
+  for (let p = 0, i = 0; p < darkest.length; p++, i += 4) {
+    if (veil) {
+      const haze = Math.min(veil[p]!, darkest[p]!, air);
+      const clear = Math.max(0.3, 1 - (0.8 * k * haze) / air);
+      for (let c = i; c < i + 3; c++) data[c] = (data[c]! - air) / clear + air;
+    } else {
+      for (let c = i; c < i + 3; c++) data[c] = data[c]! + (air - data[c]!) * -k * 0.5;
+    }
+  }
+}
+
+/** Boosts (positive) or smooths (negative) fine detail, using brightness only so colours hold. */
+function texturePixels(data: Uint8ClampedArray, width: number, height: number, amount: number) {
+  const long = Math.max(width, height);
+  const luma = new Uint8ClampedArray(width * height);
+  for (let p = 0, i = 0; p < luma.length; p++, i += 4) {
+    luma[p] = 0.2126 * data[i]! + 0.7152 * data[i + 1]! + 0.0722 * data[i + 2]!;
+  }
+  const soft = boxBlur(luma, width, height, Math.max(1, Math.round(long / 800)));
+  // Fine detail is lost in a small preview, so the effect is turned down with it.
+  const k = (amount / 100) * (amount > 0 ? 1.5 : 0.8) * Math.min(1, long / GRAIN_CELLS);
+  for (let p = 0, i = 0; p < luma.length; p++, i += 4) {
+    const detail = luma[p]! - soft[p]!;
+    // Small differences are texture; large ones are edges, which would get halos.
+    const change = k * detail * Math.max(0, 1 - Math.abs(detail) / 64);
+    for (let c = i; c < i + 3; c++) data[c] = data[c]! + change;
+  }
+}
+
+export type EffectAmounts = {
+  dehaze?: number;
+  texture?: number;
+  vignette?: number;
+  grain?: number;
+};
+
+/**
+ * Changes RGBA pixels in place. `grain` is 0 to 100, the others -100 to 100 (a negative vignette
+ * darkens the edges). Alpha is left alone.
+>>>>>>> theirs
  */
 export function applyEffects(
   data: Uint8ClampedArray,
   width: number,
   height: number,
+<<<<<<< ours
   vignette: number,
   grain: number,
 ): void {
+=======
+  { dehaze = 0, texture = 0, vignette = 0, grain = 0 }: EffectAmounts,
+): void {
+  if (dehaze) dehazePixels(data, width, height, dehaze);
+  if (texture) texturePixels(data, width, height, texture);
+>>>>>>> theirs
   if (!vignette && !grain) return;
   const v = (vignette / 100) * 0.85;
   const cell = Math.max(width, height) / GRAIN_CELLS;
