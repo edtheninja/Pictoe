@@ -16,11 +16,6 @@ function noise(x: number, y: number): number {
   return ((h ^ (h >>> 16)) >>> 0) / 0x7fffffff - 1;
 }
 
-<<<<<<< ours
-/**
- * Changes RGBA pixels in place. `vignette` is -100 (dark edges) to 100 (light edges); `grain` is 0
- * to 100. Alpha is left alone.
-=======
 /** Average of each pixel's neighbourhood, one row pass then one column pass. */
 function boxBlur(src: Uint8ClampedArray, width: number, height: number, radius: number) {
   const pass = (
@@ -106,22 +101,15 @@ export type EffectAmounts = {
 /**
  * Changes RGBA pixels in place. `grain` is 0 to 100, the others -100 to 100 (a negative vignette
  * darkens the edges). Alpha is left alone.
->>>>>>> theirs
  */
 export function applyEffects(
   data: Uint8ClampedArray,
   width: number,
   height: number,
-<<<<<<< ours
-  vignette: number,
-  grain: number,
-): void {
-=======
   { dehaze = 0, texture = 0, vignette = 0, grain = 0 }: EffectAmounts,
 ): void {
   if (dehaze) dehazePixels(data, width, height, dehaze);
   if (texture) texturePixels(data, width, height, texture);
->>>>>>> theirs
   if (!vignette && !grain) return;
   const v = (vignette / 100) * 0.85;
   const cell = Math.max(width, height) / GRAIN_CELLS;

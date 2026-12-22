@@ -16,22 +16,14 @@ const spread = (d: Uint8ClampedArray) => {
 describe("applyEffects", () => {
   it("does nothing at zero", () => {
     const d = grey(20, 10);
-<<<<<<< ours
-    applyEffects(d, 20, 10, 0, 0);
-=======
     applyEffects(d, 20, 10, { vignette: 0, grain: 0 });
->>>>>>> theirs
     expect(d).toEqual(grey(20, 10));
   });
 
   it("darkens or lightens the corners and leaves the centre and alpha alone", () => {
     for (const amount of [-80, 80]) {
       const d = grey(101, 61);
-<<<<<<< ours
-      applyEffects(d, 101, 61, amount, 0);
-=======
       applyEffects(d, 101, 61, { vignette: amount, grain: 0 });
->>>>>>> theirs
       expect(at(d, 101, 50, 30)).toBe(128);
       expect(Math.sign(at(d, 101, 0, 0) - 128)).toBe(Math.sign(amount));
       expect(at(d, 101, 0, 0)).toBe(at(d, 101, 100, 60));
@@ -42,13 +34,8 @@ describe("applyEffects", () => {
   it("gives the same grain every time, without tinting", () => {
     const a = grey(64, 64);
     const b = grey(64, 64);
-<<<<<<< ours
-    applyEffects(a, 64, 64, 0, 60);
-    applyEffects(b, 64, 64, 0, 60);
-=======
     applyEffects(a, 64, 64, { vignette: 0, grain: 60 });
     applyEffects(b, 64, 64, { vignette: 0, grain: 60 });
->>>>>>> theirs
     expect(a).toEqual(b);
     expect(a[0]).toBe(a[1]);
     expect(a[1]).toBe(a[2]);
@@ -57,19 +44,12 @@ describe("applyEffects", () => {
   it("is finer and fainter in a small preview than at full size", () => {
     const small = grey(400, 20);
     const full = grey(3200, 20);
-<<<<<<< ours
-    applyEffects(small, 400, 20, 0, 100);
-    applyEffects(full, 3200, 20, 0, 100);
-=======
     applyEffects(small, 400, 20, { vignette: 0, grain: 100 });
     applyEffects(full, 3200, 20, { vignette: 0, grain: 100 });
->>>>>>> theirs
     expect(spread(small)).toBeGreaterThan(0);
     expect(spread(small)).toBeLessThan(spread(full) / 2);
   });
 });
-<<<<<<< ours
-=======
 
 describe("dehaze and texture", () => {
   /** Vertical stripes, 4 px wide, of two greys. */
@@ -115,4 +95,3 @@ describe("dehaze and texture", () => {
     expect(flat).toEqual(grey(64, 32));
   });
 });
->>>>>>> theirs
