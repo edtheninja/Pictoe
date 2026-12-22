@@ -1,3 +1,4 @@
+import { HistogramPanel } from "./HistogramPanel";
 import { useEditor } from "@/state/editor/EditorContext";
 import { AdjustmentGroup } from "@/features/adjustments/AdjustmentGroup";
 import { CropTool } from "@/features/crop/CropTool";
@@ -51,6 +52,7 @@ export function AdjustmentPanel() {
       </header>
 
       <div className="max-h-[32vh] overflow-y-auto lg:max-h-none lg:flex-1">
+        {tool === "adjust" && <HistogramPanel />}
         {tool === "adjust" && <AdjustmentGroup group="light" />}
         {tool === "color" && <AdjustmentGroup group="color" />}
         {tool === "detail" && <AdjustmentGroup group="detail" />}

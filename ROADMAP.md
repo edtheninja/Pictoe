@@ -336,7 +336,7 @@ Port the heaviest pixel loops (sharpen, colour-band saturation, mask compositing
 
 - [x] Effects: vignette and grain
 - [x] Effects: dehaze and texture
-- [ ] Histogram, clipping warnings, auto tone
+- [x] Histogram, clipping warnings, auto tone
 - [ ] Straighten, then perspective
 - [ ] Masks by brightness or colour range
 - [ ] Noise reduction

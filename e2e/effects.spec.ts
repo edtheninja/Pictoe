@@ -19,3 +19,16 @@ test("vignette darkens the corners of the photo and undoes in one step", async (
   await page.getByRole("button", { name: /^Undo/ }).click();
   await expect.poll(corner).toBe(before);
 });
+
+test("dehaze and texture sliders are there and can be undone", async ({ page }) => {
+  await openTestPhoto(page);
+  await page.getByRole("button", { name: "Effects" }).click();
+  for (const name of ["Dehaze", "Texture"]) {
+    const slider = page.getByRole("slider", { name });
+    await slider.focus();
+    await slider.press("End");
+    await expect(slider).toHaveAttribute("aria-valuenow", "100");
+    await page.getByRole("button", { name: /^Undo/ }).click();
+    await expect(slider).toHaveAttribute("aria-valuenow", "0");
+  }
+});

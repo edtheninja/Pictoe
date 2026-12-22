@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { histogramStore } from "@/engine/image/histogramStore";
 import { renderImage, outputSize } from "@/engine/image/render";
 import { getRenderClient, type PreviewFrame } from "@/engine/image/renderClient";
 import { useEditor } from "@/state/editor/EditorContext";
@@ -87,6 +88,7 @@ export function Canvas() {
             maxDim,
             layers,
           );
+          histogramStore.update(canvasRef.current);
         } catch {
           setError(failMessage);
         }
@@ -98,6 +100,7 @@ export function Canvas() {
           canvas.width = frame.width;
           canvas.height = frame.height;
           canvas.getContext("2d")?.drawImage(frame.bitmap, 0, 0);
+          histogramStore.update(canvas);
         }
         frame.bitmap.close();
       };
