@@ -23,6 +23,8 @@ export const NO_CHANGE = "No change";
 
 /** What changed in the main edit between two moments. */
 export function summarizeEditChange(prev: EditState, next: EditState): string {
+  if (prev.straighten !== next.straighten) return "Straighten";
+
   if (
     JSON.stringify(prev.crop) !== JSON.stringify(next.crop) ||
     prev.rotation !== next.rotation ||

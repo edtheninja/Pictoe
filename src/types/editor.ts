@@ -118,6 +118,7 @@ export type EditState = {
   crop: CropRect; // normalized 0..1 relative to the (rotated) source
   rotation: number; // degrees, multiples of 90
   flipH: boolean;
+  straighten: number; // degrees clockwise, -45 to 45, on top of rotation
   healStrokes: HealStroke[];
   curves: CurvesState;
 };
@@ -228,6 +229,7 @@ export const DEFAULT_EDIT_STATE: EditState = {
   crop: { ...DEFAULT_CROP },
   rotation: 0,
   flipH: false,
+  straighten: 0,
   healStrokes: [],
   curves: identityCurves(),
 };

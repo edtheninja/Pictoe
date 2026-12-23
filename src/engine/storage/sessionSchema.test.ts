@@ -56,6 +56,7 @@ const currentSave = () => ({
     crop: { x: 0.05, y: 0.1, width: 0.8, height: 0.7 },
     rotation: 270,
     flipH: false,
+    straighten: -3.5,
     healStrokes: [{ x: 0.3, y: 0.3, dx: 0.1, dy: -0.05, radius: 0.04, softness: 60 }],
     curves: {
       rgb: [
@@ -613,5 +614,14 @@ describe("mask model v2 in saved sessions", () => {
     ]);
     expect(layer!.shape).toBeDefined();
     expect(layer!.strokes).toEqual([]);
+  });
+});
+
+describe("straighten in saved sessions", () => {
+  it("is 0 for saves made before it existed, and kept within range", () => {
+    const load = (straighten?: unknown) =>
+      must({ ...currentSave(), edit: { ...currentSave().edit, straighten } }).edit.straighten;
+    expect(load(undefined)).toBe(0);
+    expect(load(200)).toBe(45);
   });
 });

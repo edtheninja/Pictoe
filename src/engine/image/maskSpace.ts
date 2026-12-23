@@ -15,6 +15,8 @@ export type MaskFrame = {
   crop: CropRect;
   rotation: number;
   flipH: boolean;
+  /** Degrees clockwise, applied after rotation and flip. */
+  straighten?: number;
 };
 
 type Point = { x: number; y: number };
@@ -24,9 +26,10 @@ const quarterTurns = (rotation: number) => ((Math.round(rotation / 90) % 4) + 4)
 export function frameOf(
   srcW: number,
   srcH: number,
-  edit: Pick<EditState, "crop" | "rotation" | "flipH">,
+  edit: Pick<EditState, "crop" | "rotation" | "flipH" | "straighten">,
 ): MaskFrame {
-  return { srcW, srcH, crop: edit.crop, rotation: edit.rotation, flipH: edit.flipH };
+  const { crop, rotation, flipH, straighten } = edit;
+  return { srcW, srcH, crop, rotation, flipH, straighten };
 }
 
 /** Size of the image after rotation but before cropping, in source pixels. */
@@ -34,9 +37,33 @@ function rotatedSize(f: MaskFrame) {
   return quarterTurns(f.rotation) % 2 === 1 ? { w: f.srcH, h: f.srcW } : { w: f.srcW, h: f.srcH };
 }
 
+/**
+ * How much a straightened photo must be enlarged so that no empty corner shows: the smallest zoom
+ * at which a frame of the photo's own shape still lies inside it after turning.
+ */
+export function straightenZoom(width: number, height: number, degrees = 0): number {
+  if (!degrees) return 1;
+  const a = (Math.abs(degrees) * Math.PI) / 180;
+  const long = Math.max(width, height) / Math.min(width, height);
+  // The extra 0.2% keeps the soft edge of the picture out of the corners.
+  return (Math.cos(a) + Math.sin(a) * long) * 1.002;
+}
+
+/** The area crop is measured against: the rotated photo, shrunk by the straighten zoom. */
+function cropBase(f: MaskFrame) {
+  const r = rotatedSize(f);
+  const zoom = straightenZoom(r.w, r.h, f.straighten);
+  return { w: r.w / zoom, h: r.h / zoom };
+}
+
+function turn(x: number, y: number, degrees = 0): Point {
+  const a = (degrees * Math.PI) / 180;
+  return { x: x * Math.cos(a) - y * Math.sin(a), y: x * Math.sin(a) + y * Math.cos(a) };
+}
+
 /** Size of the visible output frame in source pixels (kept equal to outputSize in render.ts by a test). */
 export function frameOutputSize(f: MaskFrame) {
-  const r = rotatedSize(f);
+  const r = cropBase(f);
   return {
     width: Math.max(1, Math.round(r.w * f.crop.width)),
     height: Math.max(1, Math.round(r.h * f.crop.height)),
@@ -69,9 +96,10 @@ export function sourceToOutput(p: Point, f: MaskFrame): Point {
       Y = cy;
   }
 
-  const r = rotatedSize(f);
-  const u = X / r.w + 0.5;
-  const v = Y / r.h + 0.5;
+  const r = cropBase(f);
+  const turned = turn(X, Y, f.straighten);
+  const u = turned.x / r.w + 0.5;
+  const v = turned.y / r.h + 0.5;
   return { x: (u - f.crop.x) / f.crop.width, y: (v - f.crop.y) / f.crop.height };
 }
 
@@ -79,9 +107,8 @@ export function sourceToOutput(p: Point, f: MaskFrame): Point {
 export function outputToSource(p: Point, f: MaskFrame): Point {
   const u = f.crop.x + p.x * f.crop.width;
   const v = f.crop.y + p.y * f.crop.height;
-  const r = rotatedSize(f);
-  const X = (u - 0.5) * r.w;
-  const Y = (v - 0.5) * r.h;
+  const r = cropBase(f);
+  const { x: X, y: Y } = turn((u - 0.5) * r.w, (v - 0.5) * r.h, -(f.straighten ?? 0));
 
   let fx: number;
   let cy: number;
@@ -148,5 +175,6 @@ export function maskFrameKey(f: MaskFrame): string {
     f.crop.height,
     quarterTurns(f.rotation),
     f.flipH ? 1 : 0,
+    f.straighten ?? 0,
   ].join("|");
 }

@@ -246,6 +246,7 @@ function reducer(state: State, action: Action): State {
           crop: { ...DEFAULT_CROP },
           rotation: 0,
           flipH: false,
+          straighten: 0,
           healStrokes: [],
           curves: identityCurves(),
         },

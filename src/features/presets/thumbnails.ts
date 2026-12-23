@@ -43,6 +43,7 @@ export function thumbnailKey(edit: EditState, preset: PresetLike): string {
     edit.crop,
     edit.rotation,
     edit.flipH,
+    edit.straighten,
     // The photo's own curves matter only for a preset that doesn't define curves.
     preset.curves ? null : edit.curves,
     preset.adjustments,

@@ -202,6 +202,9 @@ export function normalizeEdit(raw: unknown): EditState {
     crop: normalizeCrop(source["crop"]),
     rotation: normalizeRotation(source["rotation"]),
     flipH: source["flipH"] === true,
+    straighten: isFiniteNumber(source["straighten"])
+      ? Math.min(45, Math.max(-45, source["straighten"]))
+      : 0,
     healStrokes: normalizeHealStrokes(source["healStrokes"]),
     curves: normalizeCurves(source["curves"]),
   };

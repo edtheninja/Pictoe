@@ -31,6 +31,7 @@ export function MaskThumbnail({ layer, frame }: { layer: MaskLayer; frame: MaskF
       frame.crop,
       frame.rotation,
       frame.flipH,
+      frame.straighten,
       h,
     ],
   );

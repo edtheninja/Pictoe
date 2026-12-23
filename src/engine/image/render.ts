@@ -30,6 +30,7 @@ import {
   maskFrameKey,
   radiusToPixels,
   sourceToOutput,
+  straightenZoom,
   type MaskFrame,
 } from "./maskSpace";
 
@@ -49,9 +50,11 @@ export function outputSize(srcW: number, srcH: number, edit: EditState) {
     ((edit.rotation % 360) + 360) % 360 === 90 || ((edit.rotation % 360) + 360) % 360 === 270;
   const baseW = swap ? srcH : srcW;
   const baseH = swap ? srcW : srcH;
+  // Straightening enlarges the photo, so fewer of its pixels are left in the frame.
+  const zoom = straightenZoom(baseW, baseH, edit.straighten);
   return {
-    width: Math.max(1, Math.round(baseW * edit.crop.width)),
-    height: Math.max(1, Math.round(baseH * edit.crop.height)),
+    width: Math.max(1, Math.round((baseW / zoom) * edit.crop.width)),
+    height: Math.max(1, Math.round((baseH / zoom) * edit.crop.height)),
   };
 }
 
@@ -421,7 +424,11 @@ function renderPipeline(
   const rotW = (swap ? srcH : srcW) * (w / out.width);
   const rotH = (swap ? srcW : srcH) * (h / out.height);
 
-  ctx.translate(-edit.crop.x * rotW, -edit.crop.y * rotH);
+  // The frame that crop is measured against; smaller than the photo when it is straightened.
+  const zoom = straightenZoom(rotW, rotH, edit.straighten);
+  const frameW = rotW / zoom;
+  const frameH = rotH / zoom;
+  ctx.translate(-edit.crop.x * frameW, -edit.crop.y * frameH);
 
   const filterParams = buildFilterParams(
     edit.adjustments,
@@ -431,7 +438,8 @@ function renderPipeline(
   if (nativeFilter) ctx.filter = filterString(filterParams);
   (ctx as CanvasRenderingContext2D).imageSmoothingQuality = "high";
 
-  ctx.translate(rotW / 2, rotH / 2);
+  ctx.translate(frameW / 2, frameH / 2);
+  if (edit.straighten) ctx.rotate((edit.straighten * Math.PI) / 180);
   ctx.rotate((rot * Math.PI) / 180);
   if (edit.flipH) ctx.scale(-1, 1);
   const dw = swap ? rotH : rotW;
