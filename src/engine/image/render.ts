@@ -17,6 +17,7 @@ import {
 } from "./exportSize";
 import { exportWithFallback, type ExportResult } from "./exportFallback";
 import { applyEffects } from "./effects";
+import { isRangeShape, paintRangeMask } from "./rangeMask";
 import { hasPerspective, warpPixels } from "./perspective";
 import { healedSource } from "./healedSource";
 import { MaskCache } from "./maskCache";
@@ -205,6 +206,7 @@ function drawMaskShape(
   frame: MaskFrame,
 ) {
   const mctx = get2dContext(canvas)!;
+  if (isRangeShape(shape)) return; // painted from the pixels in applyMaskLayer
 
   if (shape.kind === "linear") {
     const { from, to } = linearToPixels(shape, frame, w, h);
@@ -318,7 +320,7 @@ function applyMaskLayer(
   cached: boolean,
   frame: MaskFrame,
 ) {
-  if (!layerHasEffect(layer)) return;
+  if (!layer.highlight && !layerHasEffect(layer)) return;
 
   const temp = createCanvas(w, h);
   const tctx = get2dContext(temp);
@@ -354,7 +356,20 @@ function applyMaskLayer(
   sharpen(tctx, temp as RenderTarget, w, h, adj.sharpness);
 
   let mask: AnyCanvas;
-  if (layer.shape) {
+  if (layer.shape && isRangeShape(layer.shape)) {
+    // Read from the picture as it stands, before this area's own changes.
+    mask = createMaskCanvas(w, h);
+    const mctx = get2dContext(mask)!;
+    const selection = mctx.createImageData(w, h);
+    paintRangeMask(layer.shape, ctx.getImageData(0, 0, w, h).data, selection.data);
+    mctx.putImageData(selection, 0, 0);
+    if (layer.highlight) {
+      tctx.fillStyle = "rgb(255, 40, 40)";
+      tctx.globalAlpha = 0.65;
+      tctx.fillRect(0, 0, w, h);
+      tctx.globalAlpha = 1;
+    }
+  } else if (layer.shape) {
     mask = createMaskCanvas(w, h);
     drawMaskShape(mask, w, h, layer.shape, frame);
   } else if (layer.raster) {

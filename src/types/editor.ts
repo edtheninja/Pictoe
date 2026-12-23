@@ -554,7 +554,12 @@ export type RadialMaskShape = {
   feather: number;
 };
 
-export type MaskShape = LinearMaskShape | RadialMaskShape;
+/** Selects by the picture's own brightness (0-100) or colour, wherever that occurs. */
+export type RangeMaskShape =
+  | { kind: "luminance"; low: number; high: number; feather: number }
+  | { kind: "color"; hue: number; width: number; feather: number };
+
+export type MaskShape = LinearMaskShape | RadialMaskShape | RangeMaskShape;
 
 /** Longest side, in pixels, of a bitmap mask. Keeps one at or under 1 MiB (one byte a pixel). */
 export const MAX_RASTER_MASK_SIDE = 1024;
@@ -593,6 +598,8 @@ export type MaskLayer = {
   visible?: boolean;
   /** Only stored for a layer whose mask came from a cloud job. Absent means the user made it. */
   origin?: MaskOrigin;
+  /** Set only on the copy handed to the preview, to show a range selection in red. */
+  highlight?: boolean;
 };
 
 /**

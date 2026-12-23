@@ -355,9 +355,9 @@ function reducer(state: State, action: Action): State {
         ? "Cutout"
         : !shape
           ? "Area"
-          : shape.kind === "linear"
-            ? "Gradient"
-            : "Radial";
+          : { linear: "Gradient", radial: "Radial", luminance: "Brightness", color: "Colour" }[
+              shape.kind
+            ];
       const name = `${label} ${state.maskLayers.length + 1}`;
 
       return {

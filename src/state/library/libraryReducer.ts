@@ -65,11 +65,18 @@ export type LibraryAction =
   | { type: "setThumbnail"; id: string; thumbnail: Blob | null }
   | { type: "clear" };
 
-const DEFAULT_EDIT_JSON = JSON.stringify(DEFAULT_EDIT_STATE);
+/** JSON with object keys sorted, so two equal edits read the same however they were built. */
+const stableJson = (value: unknown) =>
+  JSON.stringify(value, (_, v: unknown) =>
+    v && typeof v === "object" && !Array.isArray(v)
+      ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b)))
+      : v,
+  );
+const DEFAULT_EDIT_JSON = stableJson(DEFAULT_EDIT_STATE);
 
 /** The rule the editor uses for "is edited", plus local areas, which it counts separately. */
 export function isEditedWorking(edit: EditState, maskLayers: readonly MaskLayer[]): boolean {
-  return maskLayers.length > 0 || JSON.stringify(edit) !== DEFAULT_EDIT_JSON;
+  return maskLayers.length > 0 || stableJson(edit) !== DEFAULT_EDIT_JSON;
 }
 
 export const activePhoto = (state: LibraryState): LibraryPhoto | null =>

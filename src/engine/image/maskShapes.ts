@@ -100,6 +100,9 @@ export function shapeCoverage(shape: MaskShape, p: Point, frame: MaskFrame, w: n
     return 1 - Math.max(0, Math.min(1, t));
   }
 
+  // A range selection depends on the pixels, not on where they are.
+  if (shape.kind !== "radial") return 0;
+
   const { centre, axisX, axisY, innerStop } = radialToPixels(shape, frame, w, h);
   const det = axisX.x * axisY.y - axisX.y * axisY.x;
   if (det === 0) return 0;
@@ -135,6 +138,8 @@ export function defaultShape(kind: "linear"): LinearMaskShape;
 export function defaultShape(kind: "radial"): RadialMaskShape;
 export function defaultShape(kind: MaskShape["kind"]): MaskShape;
 export function defaultShape(kind: MaskShape["kind"]): MaskShape {
+  if (kind === "luminance") return { kind, low: 70, high: 100, feather: 20 };
+  if (kind === "color") return { kind, hue: 210, width: 60, feather: 30 };
   return kind === "linear"
     ? { kind: "linear", x1: 0.5, y1: 0.25, x2: 0.5, y2: 0.55 }
     : {
@@ -195,6 +200,24 @@ export function sanitizeShape(raw: unknown): MaskShape | null {
       ry: clampTo(ry, MIN_RADIAL_RADIUS, MAX_RADIAL_RADIUS),
       angle: ((((angle + 180) % 360) + 360) % 360) - 180,
       feather: isNum(s["feather"]) ? clampTo(s["feather"], 0, 100) : DEFAULT_RADIAL_FEATHER,
+    };
+  }
+
+  const feather = isNum(s["feather"]) ? clampTo(s["feather"], 0, 100) : 25;
+  if (s["kind"] === "luminance") {
+    const { low, high } = s;
+    if (!isNum(low) || !isNum(high)) return null;
+    const [a, b] = [clampTo(low, 0, 100), clampTo(high, 0, 100)];
+    return { kind: "luminance", low: Math.min(a, b), high: Math.max(a, b), feather };
+  }
+  if (s["kind"] === "color") {
+    const { hue, width } = s;
+    if (!isNum(hue) || !isNum(width)) return null;
+    return {
+      kind: "color",
+      hue: ((hue % 360) + 360) % 360,
+      width: clampTo(width, 1, 180),
+      feather,
     };
   }
 

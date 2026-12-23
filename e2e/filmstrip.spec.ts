@@ -288,6 +288,8 @@ test.describe("the strip on a desktop", () => {
 
     await photoButton(page, "blue.png").focus();
     await page.keyboard.press("Delete");
+    // An untouched photo goes without being asked about, even after a reload.
+    await expect(photoList(page).getByRole("option")).toHaveCount(2);
     await expect.poll(() => thumbKeys(page)).toHaveLength(2);
   });
 

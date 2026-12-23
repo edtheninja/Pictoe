@@ -10,7 +10,7 @@ import {
 } from "@/engine/image/maskHandles";
 import { frameOf } from "@/engine/image/maskSpace";
 import { createKeyBurst, type KeyBurst } from "@/features/masks/keyBurst";
-import type { MaskLayer, MaskShape } from "@/types/editor";
+import type { LinearMaskShape, MaskLayer, RadialMaskShape } from "@/types/editor";
 
 const LABELS: Record<HandleId, string> = {
   start: "Gradient start (full effect)",
@@ -34,7 +34,13 @@ const HIT_PX = 28; // touch target; the visible dot is smaller
 /** Pressing one of these alone doesn't end a run of arrow presses (Shift makes the nudge bigger). */
 const MODIFIER_KEYS = new Set(["Shift", "Control", "Alt", "Meta"]);
 
-export function MaskShapeOverlay({ layer, shape }: { layer: MaskLayer; shape: MaskShape }) {
+export function MaskShapeOverlay({
+  layer,
+  shape,
+}: {
+  layer: MaskLayer;
+  shape: LinearMaskShape | RadialMaskShape;
+}) {
   const { state, setMaskShape, recordMaskHistory } = useEditor();
   const containerRef = useRef<HTMLDivElement>(null);
   const draggingRef = useRef<{ id: HandleId; pointerId: number } | null>(null);

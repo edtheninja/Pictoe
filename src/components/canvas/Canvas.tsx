@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { rangeHighlight } from "@/engine/image/rangeHighlight";
 import { histogramStore } from "@/engine/image/histogramStore";
 import { renderImage, outputSize } from "@/engine/image/render";
 import { getRenderClient, type PreviewFrame } from "@/engine/image/renderClient";
@@ -17,6 +18,11 @@ export function Canvas() {
   const { state, setViewport, setError } = useEditor();
   const { source, edit, viewport, showOriginal, activeTool, maskLayers } = state;
   const containerRef = useRef<HTMLDivElement>(null);
+  const highlighted = useSyncExternalStore(
+    rangeHighlight.subscribe,
+    rangeHighlight.get,
+    () => null,
+  );
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const frameRef = useRef<number | null>(null);
   const [box, setBox] = useState({ width: 0, height: 0 });
@@ -74,7 +80,11 @@ export function Canvas() {
         // The crop box is set on the uncorrected frame, so show that while cropping.
         ...(isCropping ? { perspectiveV: 0, perspectiveH: 0 } : {}),
       };
-      const layers = showOriginal ? undefined : maskLayers;
+      const layers = showOriginal
+        ? undefined
+        : maskLayers.map((l) =>
+            activeTool === "mask" && l.id === highlighted ? { ...l, highlight: true } : l,
+          );
       const failMessage =
         "Pictoe couldn't process this image. Try another image or check its format.";
 
@@ -136,6 +146,8 @@ export function Canvas() {
     out.height,
     setError,
     maskLayers,
+    activeTool,
+    highlighted,
   ]);
 
   const zoomAt = useCallback(

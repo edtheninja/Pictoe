@@ -1,3 +1,4 @@
+import { isRangeShape } from "./rangeMask";
 import type { MaskLayer, MaskShape } from "@/types/editor";
 import {
   frameOutputSize,
@@ -32,6 +33,7 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
 
 /** Handles of a shape, in output-frame fractions. */
 export function handlesOf(shape: MaskShape, frame: MaskFrame): Handle[] {
+  if (isRangeShape(shape)) return [];
   if (shape.kind === "linear") {
     const { from, to } = linearToPixels(shape, frame, 1, 1);
     return [
@@ -56,6 +58,7 @@ export function handlesOf(shape: MaskShape, frame: MaskFrame): Handle[] {
  * and always returns a sanitised shape, the same limits the reducer applies.
  */
 export function dragHandle(shape: MaskShape, id: HandleId, to: Point, frame: MaskFrame): MaskShape {
+  if (isRangeShape(shape)) return shape;
   const src = outputToSource(to, frame);
 
   if (shape.kind === "linear") {
@@ -187,7 +190,10 @@ export function maskThumbnail(layer: MaskLayer, frame: MaskFrame, w: number, h: 
   const out = new Uint8ClampedArray(w * h);
   const { width: outW, height: outH } = frameOutputSize(frame);
 
-  if (layer.shape) {
+  if (layer.shape && isRangeShape(layer.shape)) {
+    // It can't be drawn without the photo, so it shows as a plain half tone.
+    out.fill(128);
+  } else if (layer.shape) {
     for (let j = 0; j < h; j++) {
       for (let i = 0; i < w; i++) {
         const c = shapeCoverage(

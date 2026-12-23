@@ -1,3 +1,5 @@
+import { normalizeEdit } from "./sessionSchema";
+import { isEditedWorking } from "@/state/library/libraryReducer";
 import { describe, expect, it } from "vitest";
 import {
   SESSION_SCHEMA_VERSION,
@@ -625,5 +627,11 @@ describe("straighten in saved sessions", () => {
       must({ ...currentSave(), edit: { ...currentSave().edit, straighten } }).edit.straighten;
     expect(load(undefined)).toBe(0);
     expect(load(200)).toBe(45);
+  });
+});
+
+describe("a reloaded photo that was never edited", () => {
+  it("does not count as edited, whatever order its fields come back in", () => {
+    expect(isEditedWorking(normalizeEdit({}), [])).toBe(false);
   });
 });

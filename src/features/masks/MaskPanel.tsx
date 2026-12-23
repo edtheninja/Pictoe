@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { rangeHighlight } from "@/engine/image/rangeHighlight";
+import { isRangeShape } from "@/engine/image/rangeMask";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   Brush,
   ChevronDown,
@@ -12,6 +14,8 @@ import {
   Pencil,
   Spline,
   Trash2,
+  Palette,
+  Sun,
 } from "lucide-react";
 import { useEditor } from "@/state/editor/EditorContext";
 import { defaultShape } from "@/engine/image/maskShapes";
@@ -81,6 +85,11 @@ export function MaskPanel() {
   // A bitmap layer (a cut-out) is neither painted nor reshaped: only its sliders apply.
   const activeBitmap = activeLayer?.raster !== undefined;
   const frame = state.source ? frameOf(state.source.width, state.source.height, state.edit) : null;
+  const highlighted = useSyncExternalStore(
+    rangeHighlight.subscribe,
+    rangeHighlight.get,
+    () => null,
+  );
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const basicDefs = LOCAL_ADJUSTMENT_DEFS.filter((d) => d.level === "basic");
@@ -96,6 +105,8 @@ export function MaskPanel() {
             { label: "Brush", icon: Brush, add: () => addMaskLayer() },
             { label: "Linear", icon: Spline, add: () => addMaskLayer(defaultShape("linear")) },
             { label: "Radial", icon: Circle, add: () => addMaskLayer(defaultShape("radial")) },
+            { label: "Brightness", icon: Sun, add: () => addMaskLayer(defaultShape("luminance")) },
+            { label: "Colour", icon: Palette, add: () => addMaskLayer(defaultShape("color")) },
           ].map(({ label, icon: Icon, add }) => (
             <button
               key={label}
@@ -198,7 +209,60 @@ export function MaskPanel() {
         </p>
       )}
 
-      {activeLayer && activeShape && (
+      {activeLayer && activeShape && isRangeShape(activeShape) && (
+        <div className="flex flex-col gap-sm">
+          {(activeShape.kind === "luminance"
+            ? [
+                { key: "low", label: "From", max: 100, value: activeShape.low },
+                { key: "high", label: "To", max: 100, value: activeShape.high },
+                { key: "feather", label: "Feather", max: 100, value: activeShape.feather },
+              ]
+            : [
+                { key: "hue", label: "Hue", max: 359, value: activeShape.hue },
+                { key: "width", label: "Range", max: 180, value: activeShape.width },
+                { key: "feather", label: "Feather", max: 100, value: activeShape.feather },
+              ]
+          ).map(({ key, label, max, value }) => (
+            <label key={key} className="flex items-center gap-sm text-[12px]">
+              <span className="w-20 shrink-0 text-text-secondary">{label}</span>
+              <input
+                type="range"
+                min={0}
+                max={max}
+                step={1}
+                value={Math.round(value)}
+                onPointerDown={onAdjustPointerDown}
+                onKeyDown={onAdjustKeyDown}
+                onBlur={burst.close}
+                onChange={(e) =>
+                  setMaskShape(activeLayer.id, { ...activeShape, [key]: Number(e.target.value) })
+                }
+                className="h-1.5 w-full flex-1 cursor-pointer appearance-none rounded-full bg-border-strong accent-accent"
+              />
+              <span className="w-8 text-right tabular-nums text-text-muted">
+                {Math.round(value)}
+              </span>
+            </label>
+          ))}
+          {activeShape.kind === "color" && (
+            <div
+              aria-hidden="true"
+              className="h-3 rounded-full"
+              style={{ background: `hsl(${activeShape.hue} 80% 50%)` }}
+            />
+          )}
+          <button
+            type="button"
+            aria-pressed={highlighted === activeLayer.id}
+            onClick={() => rangeHighlight.toggle(activeLayer.id)}
+            className="rounded-md border border-border px-sm py-1.5 text-[12px] text-text-secondary aria-pressed:border-accent aria-pressed:text-accent"
+          >
+            Show selection
+          </button>
+        </div>
+      )}
+
+      {activeLayer && activeShape && !isRangeShape(activeShape) && (
         <div className="flex flex-col gap-sm">
           <p className="text-[11px] leading-relaxed text-text-muted">
             {activeShape.kind === "linear"
