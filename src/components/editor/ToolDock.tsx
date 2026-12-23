@@ -1,5 +1,6 @@
 import {
   Aperture,
+  Building2,
   Brush,
   Contrast,
   Crop,
@@ -19,6 +20,7 @@ const TOOLS: { id: ToolId; label: string; icon: React.ComponentType<{ className?
   { id: "detail", label: "Detail", icon: Focus },
   { id: "effects", label: "Effects", icon: Aperture },
   { id: "curves", label: "Curves", icon: Spline },
+  { id: "perspective", label: "Perspective", icon: Building2 },
   { id: "crop", label: "Crop", icon: Crop },
   { id: "mask", label: "Local", icon: Brush },
   { id: "heal", label: "Heal", icon: Stamp },

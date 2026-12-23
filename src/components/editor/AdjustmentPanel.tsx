@@ -1,3 +1,4 @@
+import { PerspectiveTool } from "@/features/crop/PerspectiveTool";
 import { HistogramPanel } from "./HistogramPanel";
 import { useEditor } from "@/state/editor/EditorContext";
 import { AdjustmentGroup } from "@/features/adjustments/AdjustmentGroup";
@@ -14,6 +15,7 @@ const TITLES: Record<string, string> = {
   color: "Color",
   detail: "Detail",
   effects: "Effects",
+  perspective: "Perspective",
   curves: "Curves",
   crop: "Crop & rotate",
   heal: "Heal",
@@ -59,6 +61,7 @@ export function AdjustmentPanel() {
         {tool === "effects" && <AdjustmentGroup group="effects" />}
         {tool === "curves" && <CurvesPanel />}
         {tool === "crop" && <CropTool />}
+        {tool === "perspective" && <PerspectiveTool />}
         {tool === "intent" && <IntentBar />}
         {tool === "presets" && <PresetsPanel />}
         {tool === "mask" && <MaskPanel />}

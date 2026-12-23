@@ -197,7 +197,11 @@ export function normalizeMaskLayers(raw: unknown, makeId: () => string): MaskLay
 
 export function normalizeEdit(raw: unknown): EditState {
   const source = isRecord(raw) ? raw : {};
+  const keystone = (value: unknown) =>
+    isFiniteNumber(value) ? Math.min(100, Math.max(-100, value)) : 0;
   return {
+    perspectiveV: keystone(source["perspectiveV"]),
+    perspectiveH: keystone(source["perspectiveH"]),
     adjustments: normalizeAdjustments(source["adjustments"]),
     crop: normalizeCrop(source["crop"]),
     rotation: normalizeRotation(source["rotation"]),

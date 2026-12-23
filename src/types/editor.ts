@@ -119,6 +119,8 @@ export type EditState = {
   rotation: number; // degrees, multiples of 90
   flipH: boolean;
   straighten: number; // degrees clockwise, -45 to 45, on top of rotation
+  perspectiveV: number; // keystone correction, -100 to 100
+  perspectiveH: number;
   healStrokes: HealStroke[];
   curves: CurvesState;
 };
@@ -135,7 +137,8 @@ export type ToolId =
   | "intent"
   | "presets"
   | "mask"
-  | "effects";
+  | "effects"
+  | "perspective";
 
 export type SourceImage = {
   element: HTMLImageElement;
@@ -230,6 +233,8 @@ export const DEFAULT_EDIT_STATE: EditState = {
   rotation: 0,
   flipH: false,
   straighten: 0,
+  perspectiveV: 0,
+  perspectiveH: 0,
   healStrokes: [],
   curves: identityCurves(),
 };

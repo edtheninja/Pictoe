@@ -17,6 +17,7 @@ import {
 } from "./exportSize";
 import { exportWithFallback, type ExportResult } from "./exportFallback";
 import { applyEffects } from "./effects";
+import { hasPerspective, warpPixels } from "./perspective";
 import { healedSource } from "./healedSource";
 import { MaskCache } from "./maskCache";
 import { scaledSize } from "./outputScale";
@@ -463,7 +464,8 @@ function renderPipeline(
   if (maskLayers) {
     // Only interactive previews (which pass maxDimension) use the cache, unless told otherwise.
     const cached = cacheMasks ?? maxDimension !== undefined;
-    const frame = frameOf(srcW, srcH, edit);
+    // Masks are drawn on the uncorrected frame and warped together with the photo below.
+    const frame = { ...frameOf(srcW, srcH, edit), perspective: undefined };
     // Prune only when masks are actually supplied, so holding "compare with
     // original" (which passes none) doesn't throw the cache away.
     if (cached) {
@@ -477,6 +479,15 @@ function renderPipeline(
       for (const layer of maskLayers) {
         applyMaskLayer(ctx, target, w, h, layer, cached, frame);
       }
+    });
+  }
+
+  const perspective = { vertical: edit.perspectiveV, horizontal: edit.perspectiveH };
+  if (hasPerspective(perspective)) {
+    timed("perspective", () => {
+      const pixels = ctx.getImageData(0, 0, w, h);
+      pixels.data.set(warpPixels(pixels.data, w, h, perspective));
+      ctx.putImageData(pixels, 0, 0);
     });
   }
 

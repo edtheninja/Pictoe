@@ -1,3 +1,4 @@
+import { hasPerspective, unwarpPoint, warpPoint, type Perspective } from "./perspective";
 import type { CropRect, EditState, MaskLayer, MaskStroke } from "@/types/editor";
 
 /**
@@ -17,6 +18,8 @@ export type MaskFrame = {
   flipH: boolean;
   /** Degrees clockwise, applied after rotation and flip. */
   straighten?: number;
+  /** Keystone correction of the finished frame. Left out while rendering, which warps afterwards. */
+  perspective?: Perspective | undefined;
 };
 
 type Point = { x: number; y: number };
@@ -26,10 +29,14 @@ const quarterTurns = (rotation: number) => ((Math.round(rotation / 90) % 4) + 4)
 export function frameOf(
   srcW: number,
   srcH: number,
-  edit: Pick<EditState, "crop" | "rotation" | "flipH" | "straighten">,
+  edit: Pick<
+    EditState,
+    "crop" | "rotation" | "flipH" | "straighten" | "perspectiveV" | "perspectiveH"
+  >,
 ): MaskFrame {
   const { crop, rotation, flipH, straighten } = edit;
-  return { srcW, srcH, crop, rotation, flipH, straighten };
+  const perspective = { vertical: edit.perspectiveV, horizontal: edit.perspectiveH };
+  return { srcW, srcH, crop, rotation, flipH, straighten, perspective };
 }
 
 /** Size of the image after rotation but before cropping, in source pixels. */
@@ -100,11 +107,14 @@ export function sourceToOutput(p: Point, f: MaskFrame): Point {
   const turned = turn(X, Y, f.straighten);
   const u = turned.x / r.w + 0.5;
   const v = turned.y / r.h + 0.5;
-  return { x: (u - f.crop.x) / f.crop.width, y: (v - f.crop.y) / f.crop.height };
+  const flat = { x: (u - f.crop.x) / f.crop.width, y: (v - f.crop.y) / f.crop.height };
+  return f.perspective && hasPerspective(f.perspective) ? warpPoint(flat, f.perspective) : flat;
 }
 
 /** A point in the visible output frame → the point on the source image underneath it. */
-export function outputToSource(p: Point, f: MaskFrame): Point {
+export function outputToSource(shown: Point, f: MaskFrame): Point {
+  const p =
+    f.perspective && hasPerspective(f.perspective) ? unwarpPoint(shown, f.perspective) : shown;
   const u = f.crop.x + p.x * f.crop.width;
   const v = f.crop.y + p.y * f.crop.height;
   const r = cropBase(f);
@@ -176,5 +186,7 @@ export function maskFrameKey(f: MaskFrame): string {
     quarterTurns(f.rotation),
     f.flipH ? 1 : 0,
     f.straighten ?? 0,
+    f.perspective?.vertical ?? 0,
+    f.perspective?.horizontal ?? 0,
   ].join("|");
 }

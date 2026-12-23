@@ -247,6 +247,8 @@ function reducer(state: State, action: Action): State {
           rotation: 0,
           flipH: false,
           straighten: 0,
+          perspectiveV: 0,
+          perspectiveH: 0,
           healStrokes: [],
           curves: identityCurves(),
         },

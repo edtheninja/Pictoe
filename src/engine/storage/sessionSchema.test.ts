@@ -57,6 +57,8 @@ const currentSave = () => ({
     rotation: 270,
     flipH: false,
     straighten: -3.5,
+    perspectiveV: 20,
+    perspectiveH: -10,
     healStrokes: [{ x: 0.3, y: 0.3, dx: 0.1, dy: -0.05, radius: 0.04, softness: 60 }],
     curves: {
       rgb: [

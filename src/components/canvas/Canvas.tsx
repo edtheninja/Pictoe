@@ -71,6 +71,8 @@ export function Canvas() {
         healStrokes: showOriginal ? [] : edit.healStrokes,
         curves: showOriginal ? identityCurves() : edit.curves,
         crop: isCropping ? { ...DEFAULT_CROP } : edit.crop,
+        // The crop box is set on the uncorrected frame, so show that while cropping.
+        ...(isCropping ? { perspectiveV: 0, perspectiveH: 0 } : {}),
       };
       const layers = showOriginal ? undefined : maskLayers;
       const failMessage =

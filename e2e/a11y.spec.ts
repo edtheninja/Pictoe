@@ -8,6 +8,7 @@ const TOOLS = [
   "Detail",
   "Effects",
   "Curves",
+  "Perspective",
   "Crop",
   "Local",
   "Heal",

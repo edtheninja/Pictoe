@@ -23,6 +23,9 @@ export const NO_CHANGE = "No change";
 
 /** What changed in the main edit between two moments. */
 export function summarizeEditChange(prev: EditState, next: EditState): string {
+  if (prev.perspectiveV !== next.perspectiveV || prev.perspectiveH !== next.perspectiveH) {
+    return "Perspective";
+  }
   if (prev.straighten !== next.straighten) return "Straighten";
 
   if (
