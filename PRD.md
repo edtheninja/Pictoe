@@ -1,325 +1,156 @@
-# Pictoe — Product Requirements Document
+# Pictoe | Product requirements for competitive photo editing
 
-| | |
-|---|---|
-| **Version** | 1.0 |
-| **Date** | 7 October 2026 |
-| **Owner** | Adnan Ansari |
-| **Status** | Living document. Reflects `main` @ `d140ea3` |
-| **Related** | [ROADMAP.md](./ROADMAP.md) · [README.md](./README.md) |
+**Version 1.0 · 23 December 2026 · Proposed for review**
 
-> **How to read this document.** Status columns describe what is in the repository today (verified by type-check, build and code inspection; the newest local-mask commits were not exercised in a browser). Targets marked *proposed* are suggestions: nothing in the product is instrumented, so none of them has been measured. User descriptions in §3 are hypotheses drawn from the original product brief, not research findings.
+**Product decision** — Make Pictoe the browser editor where someone can see a change on their own photo, understand how it was made, and carry it across a set without losing individual edits.
 
----
+The next release should prove this on three jobs — finishing one difficult photo, comparing two interpretations, and delivering a consistent set of ten. Keep each job available locally without an account. Optional cloud tools follow once the local workflow meets its release criteria.
 
-## 1. Summary
+## 1. Scope and evidence
 
-**Pictoe is an adaptive, canvas-first image editor that gives people professional creative control without making them learn a professional tool first.**
+The [Pictoe README](https://github.com/edtheninja/Pictoe#readme) describes a local editor with global adjustments, curves, HSL, grading, editable masks, clone and heal strokes, presets, copy/paste, single-photo restore, worker previews and sRGB export. It lists unified history, preset thumbnails, multiple photos and batch output as unfinished. It identifies real-device testing and main-thread export as risks. A Rust job service prototype exists. It provides infrastructure, not working AI edits.
 
-A beginner can improve a photo in seconds. An experienced user can reach precise, local, non-destructive controls without leaving the same workspace. An intent interface lets users say what they want ("make it warmer", "add drama"); Pictoe **proposes** a specific adjustment, shows it live, and the user decides.
+This baseline comes from published documentation. The comparison below uses official product documentation, not measured head-to-head results. Before implementation, record the actual branch, commit, test counts and supported formats. Reconcile each requirement with existing behavior. Preserve working features and extend existing controls. All thresholds below are proposed targets.
 
-> **Your image. Your intent. Your control.**
+### Who this serves
 
----
+| User | Job | Evidence of success |
+| --- | --- | --- |
+| Occasional phone photographer | Brighten a backlit face while keeping the sky intact | Can select an area, judge the change and save without knowing the term mask |
+| Enthusiast | Compare two grades and refine one precisely | Can switch versions at the same zoom, inspect changes and recover either version |
+| Creator delivering a set | Give ten photos a consistent look and export at a chosen size | Can reuse colour edits without copying an unrelated crop or repair |
 
-## 2. Problem
+### Boundaries
 
-- **Professional editors are powerful but intimidating.** Dense panels and unfamiliar vocabulary stand between a new user and a good result.
-- **Simple editors and one-tap filters are approachable but shallow.** They hide the controls that matter once someone wants to go further.
-- **AI-first editors often take the decision away from the user,** replacing the result rather than assisting the process.
+Protect the original. Keep the photo visible while editing. Every automated proposal follows **suggest → preview → approve**. Users can always choose manual controls. Opening a photo must never initiate a cloud job.
 
-Users are forced to choose between **power** and **approachability**, and between **assistance** and **authority** over their own image. Pictoe's position is that these do not have to be trade-offs.
+This release excludes a social feed, template marketplace, general-purpose canvas, chat assistant, cloud gallery, full RAW development and wide-gamut output. Describe the sRGB boundary in the product. Limit competitive claims to tested tasks.
 
-*(This framing is product positioning. It has not been validated with user research.)*
-
----
-
-## 3. Target users *(hypotheses)*
-
-| Persona | Wants | Fears |
-|---|---|---|
-| **The newcomer** | A noticeably better photo in seconds | Sliders and jargon; breaking something |
-| **The enthusiast** | Real control, without an enterprise UI | Losing the original; being locked into one look |
-| **The pro-curious / pro** | Precision, local adjustments, repeatability, speed | Tools that hide or approximate controls |
-
-Primary context today is **desktop/laptop**, with a deliberately separate mobile composition.
-
----
-
-## 4. Product principles
-
-1. **The image is the protagonist.** The interface recedes while the user works.
-2. **Progressive power.** Complexity is *revealed*, never removed. The engine is the same for beginner and pro; only the visible surface changes.
-3. **User control.** AI **suggests**; the user **approves**. Nothing is applied silently.
-4. **Non-destructive by construction.** The original is never modified. Edits are structured state applied at render and export time.
-5. **Local-first and honest.** Editing runs in the browser. Anything needing the cloud is labelled as such, never simulated.
-6. **Calm and fast.** Subtle 150–250 ms transitions; motion communicates state, never decorates.
-7. **Responsive by composition,** not by shrinking the desktop layout.
-8. **Feature discipline.** *Does this help the user reach their intended result with less friction while preserving control?* If not, it doesn't ship.
-
----
-
-## 5. Goals and non-goals
-
-### Goals
-- **G1.** A first-time user makes a visible improvement quickly (*proposed:* within about 30 seconds of import).
-- **G2.** A professional can reach precise and local controls without leaving the workspace.
-- **G3.** Edits never destroy the original, and a user can always get back.
-- **G4.** All image processing works without a network connection.
-- **G5.** The user can always see, change or reject what the assistant proposes.
-
-### Non-goals (v1)
-User accounts · social features · collaboration · cloud galleries · template marketplace · an AI *chat* assistant · generative image creation from scratch · a full RAW pipeline · native mobile apps.
-
----
-
-## 6. Functional requirements
-
-**Priority:** P0 must-have · P1 important · P2 later.
-**Status:** ✅ Shipped · 🟡 Partial · ⬜ Planned · ❌ Not built · ⚠️ Open issue
-
-### A. Import & workspace
-| ID | Requirement | P | Status |
-|---|---|---|---|
-| FR-01 | Import JPG, PNG, WebP via picker or drag-and-drop, with human-readable errors | P0 | ✅ |
-| FR-02 | Empty state shows no editing controls; empty and editing states are separate | P0 | ✅ |
-| FR-03 | Visible loading state during import; no double-submit | P1 | ✅ |
-| FR-04 | Additional formats (HEIC, AVIF, TIFF, RAW) | P2 | 🟡 AVIF and TIFF done, HEIC where the browser decodes it (Safari); RAW not (Dec 2026) |
-
-### B. Canvas
-| ID | Requirement | P | Status |
-|---|---|---|---|
-| FR-10 | Fit-to-screen, cursor-centred wheel zoom, drag pan, reset | P0 | ✅ |
-| FR-11 | Pinch-to-zoom and two-finger pan on touch devices | P1 | ✅ Works in every tool (gesture maths unit-tested; not yet tried on a real touch device) |
-| FR-12 | Responsive composition: docked panel on desktop, bottom sheet on mobile | P0 | ✅ |
-
-### C. Global editing
-| ID | Requirement | P | Status |
-|---|---|---|---|
-| FR-20 | 14 non-destructive adjustments, each with slider, numeric value and reset: **Light** (exposure, brightness, contrast, highlights, shadows, whites, blacks) · **Color** (saturation, vibrance, temperature, tint) · **Detail** (clarity, sharpness, blur) | P0 | ✅ |
-| FR-21 | Basic / advanced disclosure within each group | P0 | ✅ |
-| FR-22 | Per-colour-band saturation (red, orange, yellow, green, blue, purple) | P1 | ✅ |
-| FR-23 | Hue and luminance per band, Curves, colour grading | P2 | ✅ |
-| FR-24 | Luminosity-accurate highlights / shadows / whites / blacks | P2 | ✅ |
-| FR-25 | Crop with aspect presets, 90° rotation, horizontal flip | P0 | ✅ |
-
-### D. Local editing
-| ID | Requirement | P | Status |
-|---|---|---|---|
-| FR-30 | Brush-painted areas, multiple layers, each with exposure, contrast, saturation, temperature, plus highlights, shadows, tint, clarity, sharpness | P1 | ✅ |
-| FR-31 | Eraser, adjustable brush size and softness | P1 | ✅ |
-| FR-32 | Area undo/redo (scoped to the Local tool) and persistence across sessions | P1 | ✅ |
-| FR-33 | Gradient and radial masks; invert, duplicate, reorder, rename, show/hide | P2 | ✅ |
-| FR-34 | Masks remain correctly placed if the crop changes afterwards | P1 | ✅ Strokes are stored relative to the source image (unit-tested; confirm by eye) |
-| FR-35 | More per-area parameters (highlights, shadows, clarity, sharpness, tint) | P2 | ✅ |
-
-### E. History
-| ID | Requirement | P | Status |
-|---|---|---|---|
-| FR-40 | Undo / redo (Cmd/Ctrl+Z, Cmd/Ctrl+Shift+Z) without reloading state | P0 | ✅ |
-| FR-41 | History panel: every past/future state with a plain-language label; jump to any state | P1 | ✅ |
-| FR-42 | Reset a single adjustment or everything | P0 | ✅ |
-
-### F. Compare
-| ID | Requirement | P | Status |
-|---|---|---|---|
-| FR-50 | Hold to see the original; accessible toggle for users who can't use the gesture | P0 | ✅ |
-
-### G. Intent & assistance
-| ID | Requirement | P | Status |
-|---|---|---|---|
-| FR-60 | Intent Bar turns plain language into a **suggested** adjustment patch; never auto-applies | P0 | ✅ Rule-based |
-| FR-61 | **Live preview** before Apply; Dismiss restores exactly; Apply is one undo step | P0 | ✅ |
-| FR-62 | Suggestion strength scales to the actual image; proactive suggestion on an unedited, genuinely dark/bright photo | P1 | ✅ |
-| FR-63 | Cloud-only requests (object removal, expansion, sky/background replacement, subject isolation) are recognised and clearly labelled as needing a connection | P0 | ✅ |
-| FR-64 | LLM-backed interpretation of free-form intent (same suggest → preview → approve contract) | P2 | ✅ (local Ollama; hosted providers later) |
-| FR-65 | Intents that create local areas ("brighten the sky"), dependent on segmentation | P2 | ⬜ |
-
-### H. Presets
-| ID | Requirement | P | Status |
-|---|---|---|---|
-| FR-70 | Built-in presets (Warm Film, Moody B&W, Vivid Pop, Cool Blue, Soft Portrait), applied as a full replace | P1 | ✅ |
-| FR-71 | Save and delete personal presets, stored locally | P1 | ✅ |
-| FR-72 | Preset import/export and thumbnails; decide whether presets include local areas | P2 | ✅ |
-
-### I. Persistence
-| ID | Requirement | P | Status |
-|---|---|---|---|
-| FR-80 | Restore the last image, its edits and its local areas after reload; closing an image explicitly clears the saved session; persistence failure never interrupts editing | P1 | ✅ |
-| FR-81 | Multi-image library / filmstrip | P2 | ✅ |
-
-### J. Export
-| ID | Requirement | P | Status |
-|---|---|---|---|
-| FR-90 | Export JPG, PNG, WebP with quality presets (High / Medium / Small) and a custom 1–100% slider (JPG/WebP); WebP is disabled where the browser can't encode it, and files are named for their real format | P0 | ✅ |
-| FR-91 | Original never modified; local areas included in the exported image | P0 | ✅ |
-| FR-92 | Resolution scaling, filename template, metadata/EXIF option, colour-profile handling | P2 | ✅ |
-| FR-93 | Batch apply and batch export | P2 | ✅ |
-
-### K. Heal & cloud
-| ID | Requirement | P | Status |
-|---|---|---|---|
-| FR-100 | Local spot-heal / clone-stamp, stored as non-destructive strokes | P2 | ❌ Placeholder panel only |
-| FR-101 | Object removal, generative expansion, sky/background replacement, subject isolation, AI-assisted heal | P2 | ⬜ Needs the planned Rust service (ROADMAP: Backend track) |
-
----
-
-## 7. Non-functional requirements
-
-### Performance *(proposed targets; none measured)*
-- Slider drags feel immediate on a typical 12 MP photo on a mid-range laptop (*proposed:* ≥ 30 fps preview).
-- Interactive preview is **downscaled to what the viewport can show**; full resolution is used only at export (already the design).
-- Export of a ~24 MP photo completes in a few seconds (*proposed:* under 5 s).
-- **Known pressure points:** sharpening, colour-band saturation and mask compositing are synchronous main-thread pixel loops. Mask rasterisation is now cached per layer. See the roadmap (M7).
-
-### Privacy
-- **Image data is never uploaded.** There are no accounts.
-- The only outbound request found in the source is **Google Fonts (Inter)**.
-- The Lovable error-reporting hook is a no-op outside the Lovable editor preview.
-- When cloud features arrive, the UI must make the online state explicit and obtain consent **before** an image leaves the device.
-- *Proposed backend rules:* images are processed in memory or short-lived storage and deleted on completion or after a short TTL (about an hour); image content is never logged; provider keys never reach the client; requests are rate-limited with a spend cap.
-
-### Reliability
-- Persistence failures (private browsing, storage quota) are swallowed so they never interrupt editing.
-- Errors are human-readable (see §8); edits are never silently discarded.
-
-### Accessibility
-- Required: keyboard navigation, visible focus, ARIA labels, accessible slider values, sufficient contrast, reduced-motion support, a non-gesture alternative for before/after.
-- **Known gap:** local-area painting is pointer-only.
-
-### Compatibility
-- Target: current evergreen desktop browsers; tablet and mobile compositions exist.
-- **Safari/iOS:** canvas `ctx.filter` is disabled by default there, so Pictoe detects it and uses a pixel-maths fallback (unit-tested; **not yet tried on real Safari or iOS devices**).
-
----
-
-## 8. UX requirements
-
-- **Layout.** Header (back, filename, undo, redo, history, export) · canvas · contextual panel · tool dock. No permanent inspector; controls appear when a tool is active and collapse when it isn't.
-- **Tool dock (current order).** Adjust · Color · Detail · Crop · Local · Heal · Intent · Presets.
-- **Panel behaviour.** Desktop: a docked 360 px right-hand column. Mobile: a bottom sheet.
-- **Progressive disclosure.** Basic sliders first, "More controls" for advanced ones; the same engine underneath.
-- **Motion.** 150–250 ms, smooth easing, no bounce; panels emerge softly; before/after is instant.
-- **Error and offline copy.** Plain language, never technical. Examples already in the product:
-  - *"Pictoe couldn't process this image. Try another image or check its format."*
-  - *"…runs online and isn't available yet. Your current edits remain safe."*
-- **Honesty rule.** If a capability isn't available, say so; never fake a result.
-
----
-
-## 9. Technical architecture *(summary)*
-
-```
-UI components
-     ↓
-EditorContext  (reducer: edit state · history · masks · viewport · session)
-     ↓
-Engine  (pure; no React)
-  ├─ image/load.ts      decode, validate
-  ├─ image/render.ts    one pipeline for preview AND export
-  ├─ image/analyze.ts   client-side statistics
-  └─ storage/           IndexedDB: session, presets
-```
-
-**Rendering pipeline order:** transform (crop/rotate/flip) + CSS-filter adjustments → tone layers → colour-band saturation → sharpen → local areas (each stacked on everything above).
-
-**Planned cloud tier.** An optional **Rust (axum) service** behind a job-based API (`POST /jobs`, `GET /jobs/:id`, cancel), with provider keys held server-side. It is **opt-in per operation**; local editing, undo and export never depend on it. Cloud results arrive as mask layers marked with a cloud origin, never over the source image (decided 4 Dec 2026). See ROADMAP: Backend track B0–B6.
-
-**Constraints**
-- The original image is immutable; the same pipeline renders preview and export so *what you see is what you get*.
-- Edits are structured data (`EditState`: adjustments, crop, rotation, flip). Local areas are resolution-independent brush strokes, rasterised at render time.
-- No image-processing logic in UI components.
-- Cloud features must plug in behind the existing *suggest → preview → approve* contract.
-
-**Stack:** React 19 · TypeScript · Vite 8 · TanStack Router/Start · Tailwind CSS 4 · Radix UI · lucide-react · React Query · Zod. Build targets Cloudflare via Nitro (`cloudflare-module`).
-
----
-
-## 10. Success metrics *(proposed; no instrumentation exists)*
-
-| Metric | What it tells us |
-|---|---|
-| Time from import to first edit | Is the entry experience clear? |
-| % of sessions that reach export | Do people finish what they start? |
-| Session-restore success rate | Does persistence actually work for real files? |
-| Intent suggestions applied vs dismissed | Are the suggestions useful? |
-| Undo/history usage | Are users experimenting with confidence? |
-| Crash-free sessions | Reliability |
-
-Collecting any of these requires a deliberate, privacy-respecting analytics decision (ROADMAP M12). Until then, treat them as targets to design toward.
-
----
-
-## 11. Release plan
-
-See [ROADMAP.md](./ROADMAP.md) for sequencing, effort and dependencies.
-
-| Release | Content |
-|---|---|
-| **Shipped** | Milestones 1–5 plus most of 6: workspace, 14 adjustments, crop, history, intent with preview, local analysis, presets, persistence, colour bands, local areas |
-| **Next** | 6.5 Stabilise → M7 Quality & reach |
-| **Then** | M8 Local depth → M9 Local heal → M10 Workflow & export |
-| **Gated** | M11 Cloud AI (needs the Rust service, Backend track B0–B4, plus provider and privacy decisions) |
-| **Anytime** | M12 Ship (hosting, PWA, docs) |
-
----
-
-## 12. Risks and mitigations
-
-| Risk | Impact | Mitigation |
-|---|---|---|
-| Canvas `ctx.filter` is off by default in Safari/iOS | Adjustments silently did nothing there | Fixed with detection and a pixel fallback; verify on real devices (M7) |
-| Main-thread pixel loops and per-render mask re-rasterisation | Sluggish editing on large photos | Mask caching (done); Worker / WebGL (M7) |
-| Masks misalign after a crop change | Wrong region edited | Fixed: strokes are stored in source space (unit-tested); confirm by eye |
-| Tonal controls are an approximation | Weakens the "pro" claim | Luminosity-masked rewrite (M8) |
-| Limited automated tests | UI and renderer-output regressions found only by hand | 105 unit tests exist; extend to render and end-to-end checks and add CI (M7) |
-| Cloud AI: cost, key custody, privacy | Security and trust exposure | Server-side keys only; explicit consent; decide provider before building (M11) |
-| Scope creep | Dilutes the product | The feature-discipline rule in §4 |
-| Rust backend slows a solo developer | Cloud work stalls | Rust chosen after the B0 spike, knowingly; small API surface, generated TS types, and a fallback to a thin TS gateway if B3 stalls |
-| Abuse and cost with no user accounts | Unbounded spend | Rate limits, spend cap, signed anonymous tokens; decide on minimal sign-in |
-| Rust and TypeScript types drift apart | Runtime errors at the API boundary | Generate TS types from the OpenAPI spec |
-| Lovable coupling | History-rewrite hazards; unclear ownership of the sync | Decide whether to detach (M6.5) |
-
----
-
-## 13. Open questions
-
-1. Should local areas be part of presets and of the history panel?
-2. Is cloud AI a near-term goal? If so, which provider and what budget?
-3. Is Heal a local clone-stamp first, or cloud-only?
-4. Is mobile/Safari support a launch requirement, or desktop-first is enough for v1?
-5. Which hosting target and domain?
-6. Is there any analytics you are comfortable with, given the local-first promise?
-7. Backend hosting: container platform or Cloudflare Workers (`workers-rs`)?
-8. Are accounts still a non-goal once cloud features carry real cost?
-9. Which cloud operation ships first?
-
----
-
-## Appendix A — "Definition of done" from the original brief
-
-| # | Criterion | Status |
-|---|---|---|
-| 1 | Open Pictoe | ✅ |
-| 2 | Import an image | ✅ |
-| 3 | See it centred on the canvas | ✅ |
-| 4 | Zoom and pan | ✅ |
-| 5 | Select an editing tool | ✅ |
-| 6 | Adjust the image smoothly | ✅ |
-| 7 | See changes immediately | ✅ |
-| 8 | Undo and redo | ✅ |
-| 9 | Compare before/after | ✅ |
-| 10 | Crop and rotate | ✅ |
-| 11 | Export the result | ✅ |
-| 12 | Return to the image and keep experimenting (session restore) | ✅ |
-
-The original MVP bar is met. Everything in §6 beyond FR-01 to FR-50 is expansion beyond the MVP.
-
-## Appendix B — Glossary
-
-- **Non-destructive:** the original pixels are never overwritten; edits are data replayed at render time.
-- **Progressive power:** capability is revealed as needed rather than shown all at once.
-- **Intent:** a plain-language statement of the result a user wants.
-- **Suggestion:** a proposed set of adjustment values the user can preview, apply or dismiss.
-- **Local area / mask layer:** a painted region with its own adjustments, applied on top of the global edit.
-- **Edit state:** the structured record of every adjustment, crop, rotation and flip.
+## 2. Competitive analysis and decisions
+
+Each product name links to the official source for the observed behavior. The last two columns are Pictoe design decisions.
+
+| Reference | Documented interaction | What Pictoe should adopt | Trade-off or limit |
+| --- | --- | --- | --- |
+| [Lightroom Quick Actions](https://helpx.adobe.com/in/lightroom/mobile/apply-quick-actions/edit-subject-sky-and-background-with-quick-actions.html) | Target subject, sky or background directly | Start with the area the user wants to change, then expose relevant adjustments | Offer brush and gradients immediately. Only label automatic selection when detection works |
+| [Lightroom Classic](https://helpx.adobe.com/lightroom-classic/desktop/process-and-develop-photos/masking.html) | AI masks can be applied across images | Distinguish reusable adjustments from selections tied to a particular frame | Exclude spatial edits from routine batch transfer until independently validated |
+| [Capture One](https://support.captureone.com/hc/en-us/articles/22188770298269-Match-Look-Tool) | Reference matching uses existing editable controls | Show the source look beside the target and expose changed values | Begin with explicit settings transfer. True image-based matching needs a separate quality study |
+| [Snapseed](https://support.google.com/snapseed/answer/6155543/stacks) | Reopen earlier tools and transfer edits | Give meaningful names to edits and allow direct refinement | Keep undo chronological. Show currently active edits separately |
+| [darktable](https://docs.darktable.org/usermanual/4.0/en/module-reference/utility-modules/darkroom/snapshots/) | Compare snapshots against different processing stages | Compare saved versions with a movable divider and linked zoom | A saved version survives undo and subsequent work |
+| [Photopea](https://www.photopea.com/) | Browser editing with on-device file processing | Make the local processing boundary visible and testable | Keep photo adjustments central instead of exposing a document editor by default |
+| [Affinity](https://www.affinity.studio/photo-editing-software) | Non-destructive editing and precision tools | Make the mask, visibility and effect of each area inspectable | Reuse Pictoe's area model before adding general-purpose layers |
+| [Luminar Neo](https://support.skylum.com/editing-tools/essential-tools/enhance-ai) | One strength slider can affect multiple adjustments | Provide a strength slider with an expandable list of actual changes | Never hide clipping or silently reset manual settings |
+| [Google Photos](https://support.google.com/photos/thread/407194543?hl=en) | Describe an intended result in ordinary language | Offer short actions such as “Open shadows” using the current selection | A small deterministic action set works without language inference |
+| [Canva](https://www.canva.com/en_gb/help/using-magic-edit/) | Select a region and request a change | Carry the selected area into a repair preview | Keep local healing separate from generated replacements |
+| [Pixlr Express](https://pixlr.com/tools/photo-editor/) | Direct browser entry to common edits and effects | Put frequently used actions within reach after opening an image | Avoid a second quick editor with incompatible state |
+
+### What should feel different
+
+Take a backlit portrait. The user paints over the face and chooses **Open shadows**. Pictoe previews the result inside that area, shows the mask edge and offers a strength slider. Expanding **Changes** reveals the exact adjustments. The user lowers the strength, commits once and saves a version called “Natural”. They try a warmer grade and compare both at eye level. When they reuse the grade on another photo, the painted face stays behind.
+
+This single flow joins the discoverability of quick actions, the precision of manual tools and the safety of reversible editing. The whole flow must work without an AI service.
+
+## 3. Workspace and interaction design
+
+- **Desktop** — Keep the photo central. Put Open, Undo, Redo, Compare and Export in a stable top bar. Group tools under Adjust, Areas, Repair, Crop and Looks. Use one contextual inspector. Show the filmstrip only for multiple photos.
+- **Phone** — Use the same tool names in a bottom toolbar. A collapsible sheet holds the current controls. Keep the active area visible above it. Preserve zoom, selection and draft values when the sheet moves.
+- **Expert access** — Keep curves, HSL, grading and mask settings directly accessible. Remember the last expanded group. Keyboard shortcuts must yield to text and numeric inputs.
+- **State feedback** — Distinguish draft, applied, saved locally and exported. Show a clear warning if local persistence fails. A temporary preview must never appear as a saved edit.
+- **Empty and error states** — Offer file picker and drag-and-drop. For unreadable files, identify the failed file and keep other photos open. Never replace unsaved work on a failed import.
+
+## 4. Release requirements
+
+P0 blocks the single-photo release. P1 blocks the set-editing release. P2 requires separate validation. Milestone labels below are proposed subdivisions of the existing roadmap.
+
+### M7 verification and M10.1 — Reliable editing · P0
+
+| ID | Requirement | Acceptance test |
+| --- | --- | --- |
+| R01 | One undo timeline per photo covers global edits, crop, rotation, flip, masks, repairs and presets | Perform one of each. Undo to original, redo to final and compare rendered fixtures. One drag or stroke creates one entry. Cancel creates none |
+| R02 | Separate active edits from action history | Selecting an existing area opens its current controls. Hiding it changes only that area. Changing a setting after undo clears redo and preserves named versions |
+| R03 | Protect existing sessions | Load a previous single-photo session with masks and repairs. Migrate without changing the result. Simulate failed migration and preserve the recoverable original |
+| R04 | Make touch and keyboard interactions predictable | A second pointer during painting cancels the unfinished stroke before navigation. Two-finger pan leaves no marks. Keyboard users can create, move and resize a gradient, adjust values, compare and export |
+| R05 | Keep large exports responsive | Prefer a worker where supported. Provide progress, cancellation and a tested fallback. Cancelling leaves no corrupt output and preserves edits |
+| R06 | Verify preview fidelity | Compare preview and downsampled lossless export at matched size and colour space. Test masks after transforms, healed edges and the Safari filter fallback. Document tolerances by operation before sign-off |
+
+### M10.2 — Looks, guided edits and comparison · P0
+
+| ID | Requirement | Acceptance test |
+| --- | --- | --- |
+| R07 | Render preset thumbnails from the current photo | Changing photos invalidates stale thumbnails. Hover or tap previews without changing history. Cancel restores the exact starting state |
+| R08 | Provide three local actions — Open shadows, Soften highlights and Add warmth | Use existing supported parameters. Show target, before/after values and strength. Zero matches the starting state, 100 matches the suggested result. Apply commits one editable change |
+| R09 | Respect the selected area | Show Whole photo or the area name before preview. Disable unsupported local actions with an explanation. Outside a hard-edged mask the action leaves pixels unchanged |
+| R10 | Compare original, current and named versions | Save two independent versions, reload, compare at synchronized zoom and restore one as a new undoable step. For different crops use fit-to-frame side-by-side with a visible framing warning |
+| R11 | Protect manual work | Compute each preview from the same starting state. Repeated strength changes must not compound. If the underlying edit changes, invalidate the preview and offer to recompute |
+
+**Implementation constraint** — Interpolate supported numeric settings in their defined ranges. Keep curves, masks, crop and repairs out of strength blending until their behavior is specified. For mixed presets, identify fixed components or disable strength. Never imply that a zero-strength preview restores the photo when it does not.
+
+### M10.3 — Sets and delivery · P1
+
+| ID | Requirement | Acceptance test |
+| --- | --- | --- |
+| R12 | Local multi-photo workspace with independent state | Open ten images, switch rapidly, reload and verify edits, versions and active photo. Show storage usage and recovery options when quota is low |
+| R13 | Selective copy and paste | Default to global tone and colour. Show precisely which groups will be replaced. Crop, masks and repair strokes remain excluded by default. Preserve unselected settings |
+| R14 | Preview a batch before applying | Show target thumbnails and selected count. Allow exclusions. Apply to nine targets in one operation. Batch undo restores each prior state. Warn before overwriting later individual changes |
+| R15 | Queue exports with shared settings | Reuse existing size, format and filename controls. Show resolved names, prevent collisions, report each outcome and retry only failed items. Cancelling stops pending jobs and preserves completed files |
+| R16 | Make metadata choices explicit | Show output dimensions, sRGB conversion and supported EXIF behavior. Default to removing location data. Verify exported bytes with and without metadata using tagged test files |
+
+### M11 — Optional intelligence · P2
+
+1. Evaluate automatic subject selection against manual masks on hair, glass, foliage, low contrast and varied skin tones. Return an editable mask. Keep manual refinement available.
+2. Evaluate reference matching separately from copying settings. Show the source, resulting controls and any clipped channels. Require blind review against manual grading before promotion.
+3. For cloud repair, show the provider, data sent and retention terms **before transmission**. Send the minimum required image region where supported. Require explicit consent, progress, cancellation and a discard path. Verify deletion and logging behavior before making privacy promises.
+4. Attach approved results as reversible edits. A stale result must never overwrite a newer photo state. Network failure leaves the local workflow usable.
+
+### M12 — Distribution
+
+Validate installation, offline reopening after first load, cache upgrades and session recovery. Ship help covering local storage limits, supported formats, metadata, colour conversion and cloud boundaries. Keep analytics opt-in and exclude photos, filenames, EXIF and edit text.
+
+## 5. Engineering safeguards
+
+- Use one canonical edit state per photo. Store compact reversible operations and periodic checkpoints. Avoid copying full-resolution pixels on every gesture. Define history limits visibly and retain named versions separately.
+- Key asynchronous previews by photo, edit revision and render parameters. Drop stale results. Use the same operation order in thumbnail, preview and export paths.
+- Decode full-resolution assets on demand. Start with one active export and bounded thumbnail caching. Reduce preview resolution under memory pressure before reducing output quality.
+- Version the local storage schema. Test migration, interrupted writes, missing source assets and denied storage. Provide a clear way to remove a local project without modifying source files.
+- Preserve existing React, TypeScript, Canvas and worker paths unless profiling justifies a change. The Rust gateway stays optional. No framework rewrite is required by this PRD.
+
+## 6. How to establish competitive parity
+
+### Controlled comparison
+
+Recruit 12 participants for a directional study, split evenly between occasional editors and experienced photographers. Use rights-cleared photos, equivalent task variants, randomized tool order and the same device for each paired task. Give equal onboarding time. Record app version, platform, subscription tier, network conditions and whether a task requires upload. Compare only supported workflows. Report unavailable features separately.
+
+| Task | Reference editors | Pass condition for the task |
+| --- | --- | --- |
+| Recover a backlit portrait | Lightroom, Snapseed | Face improves without obvious halos or loss of sky detail |
+| Produce and compare two grades | Lightroom, darktable | Both versions remain recoverable after choosing one |
+| Remove a small blemish | Lightroom, Photopea | No obvious seam or repeated texture at 100% |
+| Apply a look across ten images | Lightroom Classic, Capture One | Consistent colour, preserved individual crops and repairs, ten correctly named outputs |
+| Finish a phone edit | Snapseed, Lightroom mobile | Pinch, refine and export without accidental strokes or lost work |
+
+**Proposed decision rule** — For each task, at least 10 of 12 users must complete it unaided. Median completion time among paired successful attempts should be within 20% of the faster reference. Report failures and timeouts separately. Three reviewers score anonymized output from 1 to 5 for fidelity, visible artifacts and intended result. Pictoe's median must be within 0.5 points of the higher-rated reference on each dimension. Publish raw counts and limitations. This pilot guides product decisions and cannot establish market-wide superiority.
+
+### Technical release gates
+
+| Measure | Proposed target | Verification |
+| --- | --- | --- |
+| Interactive preview | p95 input-to-visible-update ≤100 ms desktop and ≤150 ms phone | 12 MP source, 2,048 px preview long edge, five masks, 100 slider events per device |
+| First useful preview | ≤2 seconds desktop and ≤4 seconds phone at p95 | 20 cold opens of a local 12 MP JPEG per device, excluding picker time |
+| Data integrity | Zero lost edits, cross-photo leaks or corrupted originals | Automated undo, migration, cancellation and reload tests plus interrupted writes |
+| Privacy | Zero image or metadata uploads during local jobs | Inspect network requests through import, edit, restore and export |
+| Accessibility | No blocking keyboard or screen-reader issues in primary flows | Manual keyboard, VoiceOver and NVDA checks plus automated scans. Provide numeric alternatives for precision controls |
+| Batch reliability | Ten 12 MP images exported with correct names and dimensions | Repeat three times per supported desktop browser. Inject one failure and verify retry isolation |
+
+Record exact hardware and browser builds before collecting baselines. Cover desktop Chromium, Firefox and Safari, a physical iPhone with Safari and a physical Android phone with Chrome. Include a 24 MP stress case, EXIF rotation, wide-profile input, low storage and offline use. Browser emulation supplements physical tests. Track freehand painting accessibility separately and disclose remaining limitations.
+
+## 7. Rollout and decision ownership
+
+| Order | Deliverable | Exit decision |
+| --- | --- | --- |
+| 1 | Engineering verifies current behavior and captures baseline timings | Confirm gaps, migration fixtures and supported devices |
+| 2 | Design prototypes the backlit portrait flow on desktop and phone | Users can identify the target, compare, cancel and refine without coaching |
+| 3 | Engineering and QA deliver R01–R11 | Single-photo gates pass, with no unresolved data-loss or privacy issue |
+| 4 | Engineering and QA deliver R12–R16 | Batch recovery, metadata and ten-photo benchmark pass |
+| 5 | Product reviews the comparative study | Publish task-specific results, prioritize observed gaps and decide whether M11 adds enough value |
+
+**First implementation slice** — Open an existing session, adjust exposure, paint one area, heal one spot, undo and redo all three, then reload. Add regression fixtures before changing the interface. This establishes the recovery behavior required by previews, versions and batch edits.
