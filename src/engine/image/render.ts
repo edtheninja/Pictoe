@@ -86,7 +86,15 @@ function clampByte(v: number) {
  * each pixel away from its blurred neighbor. Operates on whatever's already
  * been drawn, so it runs after the base image and tone layers are composited.
  */
-function sharpen(ctx: Ctx2D, target: RenderTarget, w: number, h: number, amount: number) {
+/** `scale` is this render's size as a share of the full-size export, so a preview matches it. */
+function sharpen(
+  ctx: Ctx2D,
+  target: RenderTarget,
+  w: number,
+  h: number,
+  amount: number,
+  scale: number,
+) {
   if (amount <= 0) return;
 
   const original = ctx.getImageData(0, 0, w, h);
@@ -94,14 +102,16 @@ function sharpen(ctx: Ctx2D, target: RenderTarget, w: number, h: number, amount:
   const blurCtx = get2dContext(createCanvas(w, h));
   if (!blurCtx) return;
 
-  const radius = 1 + (amount / 100) * 3;
+  const wanted = (1 + (amount / 100) * 3) * scale;
   const nativeBlur = supportsCanvasFilter();
+  // The stand-in blur can't go below about a pixel, so there the strength is turned down instead.
+  const radius = nativeBlur ? wanted : Math.max(1, wanted);
   if (nativeBlur) blurCtx.filter = `blur(${radius.toFixed(2)}px)`;
   blurCtx.drawImage(target as CanvasImageSource, 0, 0, w, h);
   if (!nativeBlur) applyFilterFallback(blurCtx, w, h, { ...NO_FILTER, blurPx: radius });
   const blurred = blurCtx.getImageData(0, 0, w, h);
 
-  const strength = (amount / 100) * 1.4;
+  const strength = (amount / 100) * 1.4 * (wanted / radius);
   const o = original.data;
   const b = blurred.data;
   for (let i = 0; i < o.length; i += 4) {
@@ -320,6 +330,7 @@ function applyMaskLayer(
   layer: MaskLayer,
   cached: boolean,
   frame: MaskFrame,
+  scale: number,
 ) {
   if (!layer.highlight && !layerHasEffect(layer)) return;
 
@@ -354,7 +365,7 @@ function applyMaskLayer(
   applyColorStagePass(tctx, w, h, localStageAdjustments(adj));
 
   // Sharpness: unsharp mask on the scratch canvas, so only the masked part is sharpened.
-  sharpen(tctx, temp as RenderTarget, w, h, adj.sharpness);
+  sharpen(tctx, temp as RenderTarget, w, h, adj.sharpness, scale);
 
   let mask: AnyCanvas;
   if (layer.shape && isRangeShape(layer.shape)) {
@@ -485,7 +496,8 @@ function renderPipeline(
     });
   }
 
-  timed("sharpen", () => sharpen(ctx, target, w, h, edit.adjustments.sharpness));
+  const fullScale = Math.min(1, w / outputSize(srcW, srcH, edit).width);
+  timed("sharpen", () => sharpen(ctx, target, w, h, edit.adjustments.sharpness, fullScale));
 
   if (maskLayers) {
     // Only interactive previews (which pass maxDimension) use the cache, unless told otherwise.
@@ -503,7 +515,7 @@ function renderPipeline(
     }
     timed("local masks", () => {
       for (const layer of maskLayers) {
-        applyMaskLayer(ctx, target, w, h, layer, cached, frame);
+        applyMaskLayer(ctx, target, w, h, layer, cached, frame, fullScale);
       }
     });
   }

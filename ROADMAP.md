@@ -351,3 +351,10 @@ Carried over from the original product brief and still true:
 Social feed · user profiles · community · template marketplace · collaboration · cloud galleries · complex account systems · an AI **chat** assistant · generative image creation from scratch · a full RAW development pipeline · native mobile apps.
 
 > **Product rule that governs every item above:** *Does this help the user achieve their intended result with less friction while preserving control?* If not, it doesn't ship.
+
+### Preview against export (PRD R06)
+
+`e2e/fidelity.spec.ts` compares, per operation, the change in an 800 px preview with the change in a
+3200 px render shrunk to 800 px. Allowed mean gap in levels out of 255: sharpness 1, texture 0.8,
+noise 0.6, everything else 0.5; grain is compared by strength only (preview 0.75 to 1.3 of export).
+Not covered yet: masks after transforms, healed edges, and Safari's fallback blur.
