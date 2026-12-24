@@ -125,6 +125,8 @@ type EditorApi = {
   paintMaskStroke: (id: string, stroke: MaskStroke) => void;
   setMaskLayerAdjustment: (id: string, key: keyof LocalAdjustments, value: number) => void;
   recordMaskHistory: () => void;
+  /** Like recordMaskHistory, and returns a function that undoes the stroke without a trace. */
+  startMaskStroke: () => () => void;
   setMaskBrushSize: (value: number) => void;
   setMaskBrushSoftness: (value: number) => void;
   /** Clone tool. addHealStroke is live; bracket a drag with beginInteraction/endInteraction. */
@@ -277,6 +279,11 @@ export function EditorProvider({ children }: { children: ReactNode }) {
       setMaskLayerAdjustment: (id, key, value) =>
         dispatch({ type: "setMaskLayerAdjustment", id, key, value }),
       recordMaskHistory: () => dispatch({ type: "recordMaskHistory" }),
+      startMaskStroke: () => {
+        const { maskLayers, past, future } = stateRef.current;
+        dispatch({ type: "recordMaskHistory" });
+        return () => dispatch({ type: "cancelMaskStroke", before: { maskLayers, past, future } });
+      },
       setMaskBrushSize: (value) => dispatch({ type: "setMaskBrushSize", value }),
       setMaskBrushSoftness: (value) => dispatch({ type: "setMaskBrushSoftness", value }),
       addHealStroke: (stroke) => dispatch({ type: "addHealStroke", stroke }),

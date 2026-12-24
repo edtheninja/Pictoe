@@ -1,6 +1,7 @@
 import { useRef } from "react";
 import { useEditor } from "@/state/editor/EditorContext";
 import { frameOf, outputToSource, radiusToSource } from "@/engine/image/maskSpace";
+import { secondFingerCancels } from "@/engine/image/strokePath";
 import { MaskShapeOverlay } from "./MaskShapeOverlay";
 
 const BRUSH_RADIUS = 0.06; // normalized to min(width, height) of the current output frame
@@ -12,9 +13,10 @@ const MIN_STROKE_SPACING = 0.015; // skip near-duplicate points during a fast dr
  * so pointer coordinates map directly via this element's own bounding rect.
  */
 export function MaskOverlay() {
-  const { state, paintMaskStroke, recordMaskHistory } = useEditor();
+  const { state, paintMaskStroke, startMaskStroke } = useEditor();
   const containerRef = useRef<HTMLDivElement>(null);
   const paintingRef = useRef(false);
+  const stroke = useRef<{ startedAt: number; cancel: () => void } | null>(null);
   const activePointers = useRef(new Set<number>());
   const lastPointRef = useRef<{ x: number; y: number } | null>(null);
 
@@ -81,6 +83,11 @@ export function MaskOverlay() {
         activePointers.current.add(e.pointerId);
         // A second finger means pinch-to-zoom, not painting: stop and ignore it.
         if (activePointers.current.size > 1) {
+          // Hard on the heels of the first finger, its dab was the start of the pinch: take it back.
+          const first = stroke.current;
+          if (paintingRef.current && first) {
+            if (secondFingerCancels(performance.now() - first.startedAt)) first.cancel();
+          }
           paintingRef.current = false;
           lastPointRef.current = null;
           return;
@@ -88,7 +95,7 @@ export function MaskOverlay() {
         if (!activeId) return;
 
         (e.target as HTMLElement).setPointerCapture(e.pointerId);
-        recordMaskHistory();
+        stroke.current = { startedAt: performance.now(), cancel: startMaskStroke() };
         paintingRef.current = true;
         lastPointRef.current = null;
 

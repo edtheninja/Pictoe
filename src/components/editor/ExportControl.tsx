@@ -201,7 +201,16 @@ export function ExportControl() {
     };
   }, []);
 
+  // Each save has a number; cancelling moves on, so a late result is thrown away.
+  const run = useRef(0);
+  const cancelExport = () => {
+    run.current += 1;
+    setProcessing("idle");
+    setNotice("Export cancelled. Your edits are unchanged.");
+  };
+
   const handleExport = async () => {
+    const mine = ++run.current;
     if (!state.source || !sizeSetting) return;
     setProcessing("exporting");
     try {
@@ -237,6 +246,7 @@ export function ExportControl() {
       // Say sRGB in the file itself (a profile in a JPEG, the sRGB chunk in a PNG), so no program
       // has to guess. If that can't be done the file is saved as it was: untagged still means sRGB.
       blob = await withSrgbTag(blob);
+      if (mine !== run.current) return;
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
@@ -262,6 +272,7 @@ export function ExportControl() {
         setOpen(false);
       }
     } catch {
+      if (mine !== run.current) return;
       setProcessing("error");
       setError("Pictoe couldn't save this image. Try a different format or a smaller size.");
     }
@@ -541,6 +552,15 @@ export function ExportControl() {
           >
             {busy ? "Preparing…" : "Save image"}
           </button>
+          {busy && (
+            <button
+              type="button"
+              onClick={cancelExport}
+              className="mt-sm w-full rounded-md border border-border py-1.5 text-[13px] text-text-secondary hover:text-text-primary"
+            >
+              Cancel export
+            </button>
+          )}
           {notice && (
             <p role="status" className="mt-sm text-[12px] text-text-secondary">
               {notice}
