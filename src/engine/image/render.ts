@@ -16,6 +16,7 @@ import {
   type SizeSetting,
 } from "./exportSize";
 import { exportWithFallback, type ExportResult } from "./exportFallback";
+import { reduceNoise } from "./denoise";
 import { applyEffects } from "./effects";
 import { isRangeShape, paintRangeMask } from "./rangeMask";
 import { hasPerspective, warpPixels } from "./perspective";
@@ -473,6 +474,16 @@ function renderPipeline(
   ctx.restore();
 
   timed("colour stage", () => applyColorStagePass(ctx, w, h, edit.adjustments, edit.curves));
+
+  // Before sharpening, so that noise isn't sharpened first.
+  const { noise, colorNoise } = edit.adjustments;
+  if (noise || colorNoise) {
+    timed("denoise", () => {
+      const pixels = ctx.getImageData(0, 0, w, h);
+      reduceNoise(pixels.data, w, h, noise, colorNoise);
+      ctx.putImageData(pixels, 0, 0);
+    });
+  }
 
   timed("sharpen", () => sharpen(ctx, target, w, h, edit.adjustments.sharpness));
 

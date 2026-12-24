@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { quickValue } from "@/engine/image/quickActions";
+import { quickPreview } from "@/engine/image/quickPreview";
 import { rangeHighlight } from "@/engine/image/rangeHighlight";
 import { histogramStore } from "@/engine/image/histogramStore";
 import { renderImage, outputSize } from "@/engine/image/render";
@@ -23,6 +25,7 @@ export function Canvas() {
     rangeHighlight.get,
     () => null,
   );
+  const quick = useSyncExternalStore(quickPreview.subscribe, quickPreview.get, () => null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const frameRef = useRef<number | null>(null);
   const [box, setBox] = useState({ width: 0, height: 0 });
@@ -71,9 +74,18 @@ export function Canvas() {
         2400,
         Math.max(640, Math.max(out.width, out.height) * fitScale * viewport.zoom * dpr),
       );
+      // A quick action being tried out changes only what is drawn here.
+      const tried = (current: number) => quickValue(quick!.action, current, quick!.strength);
+      const shown =
+        quick && !quick.layerId
+          ? {
+              ...edit.adjustments,
+              [quick.action.key]: tried(edit.adjustments[quick.action.key]),
+            }
+          : edit.adjustments;
       const previewEdit = {
         ...edit,
-        adjustments: showOriginal ? { ...DEFAULT_ADJUSTMENTS } : edit.adjustments,
+        adjustments: showOriginal ? { ...DEFAULT_ADJUSTMENTS } : shown,
         healStrokes: showOriginal ? [] : edit.healStrokes,
         curves: showOriginal ? identityCurves() : edit.curves,
         crop: isCropping ? { ...DEFAULT_CROP } : edit.crop,
@@ -82,9 +94,18 @@ export function Canvas() {
       };
       const layers = showOriginal
         ? undefined
-        : maskLayers.map((l) =>
-            activeTool === "mask" && l.id === highlighted ? { ...l, highlight: true } : l,
-          );
+        : maskLayers.map((l) => ({
+            ...l,
+            ...(activeTool === "mask" && l.id === highlighted ? { highlight: true } : {}),
+            ...(quick && quick.layerId === l.id
+              ? {
+                  adjustments: {
+                    ...l.adjustments,
+                    [quick.action.key]: tried(l.adjustments[quick.action.key]),
+                  },
+                }
+              : {}),
+          }));
       const failMessage =
         "Pictoe couldn't process this image. Try another image or check its format.";
 
@@ -148,6 +169,7 @@ export function Canvas() {
     maskLayers,
     activeTool,
     highlighted,
+    quick,
   ]);
 
   const zoomAt = useCallback(

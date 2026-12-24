@@ -1,3 +1,4 @@
+import { QuickActions } from "@/components/editor/QuickActions";
 import { rangeHighlight } from "@/engine/image/rangeHighlight";
 import { isRangeShape } from "@/engine/image/rangeMask";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -208,6 +209,8 @@ export function MaskPanel() {
           This area is a cut-out. Adjust it with the sliders below; it can't be painted on.
         </p>
       )}
+
+      {activeLayer && <QuickActions layerId={activeLayer.id} />}
 
       {activeLayer && activeShape && isRangeShape(activeShape) && (
         <div className="flex flex-col gap-sm">

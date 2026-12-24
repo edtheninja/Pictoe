@@ -340,7 +340,8 @@ Port the heaviest pixel loops (sharpen, colour-band saturation, mask compositing
 - [x] Straighten
 - [x] Perspective (vertical and horizontal)
 - [x] Masks by brightness or colour range
-- [ ] Noise reduction
+- [x] Noise reduction (brightness and colour)
+- [x] PRD R08/R09: quick actions for the whole photo or one area
 - [ ] Layers, text, blend modes (design document and decision first)
 
 ## 8. Explicitly out of scope

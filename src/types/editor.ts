@@ -15,6 +15,8 @@ export type Adjustments = {
   sharpness: number;
   clarity: number;
   blur: number;
+  noise: number;
+  colorNoise: number;
   // Effects, applied to the finished (cropped) frame.
   dehaze: number;
   texture: number;
@@ -184,6 +186,8 @@ export const DEFAULT_ADJUSTMENTS: Adjustments = {
   sharpness: 0,
   clarity: 0,
   blur: 0,
+  noise: 0,
+  colorNoise: 0,
   dehaze: 0,
   texture: 0,
   vignette: 0,
@@ -430,6 +434,24 @@ export const ADJUSTMENT_DEFS: AdjustmentDef[] = [
     level: "basic",
   },
   { key: "blur", label: "Blur", min: 0, max: 100, step: 1, group: "detail", level: "advanced" },
+  {
+    key: "noise",
+    label: "Noise reduction",
+    min: 0,
+    max: 100,
+    step: 1,
+    group: "detail",
+    level: "basic",
+  },
+  {
+    key: "colorNoise",
+    label: "Colour noise",
+    min: 0,
+    max: 100,
+    step: 1,
+    group: "detail",
+    level: "basic",
+  },
   {
     key: "dehaze",
     label: "Dehaze",

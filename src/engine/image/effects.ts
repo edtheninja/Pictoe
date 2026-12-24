@@ -17,7 +17,7 @@ function noise(x: number, y: number): number {
 }
 
 /** Average of each pixel's neighbourhood, one row pass then one column pass. */
-function boxBlur(src: Uint8ClampedArray, width: number, height: number, radius: number) {
+export function boxBlur(src: Uint8ClampedArray, width: number, height: number, radius: number) {
   const pass = (
     from: Uint8ClampedArray,
     lines: number,

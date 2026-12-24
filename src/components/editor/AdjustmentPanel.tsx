@@ -1,4 +1,5 @@
 import { PerspectiveTool } from "@/features/crop/PerspectiveTool";
+import { QuickActions } from "./QuickActions";
 import { HistogramPanel } from "./HistogramPanel";
 import { useEditor } from "@/state/editor/EditorContext";
 import { AdjustmentGroup } from "@/features/adjustments/AdjustmentGroup";
@@ -54,6 +55,7 @@ export function AdjustmentPanel() {
       </header>
 
       <div className="max-h-[32vh] overflow-y-auto lg:max-h-none lg:flex-1">
+        {tool === "adjust" && <QuickActions layerId={null} />}
         {tool === "adjust" && <HistogramPanel />}
         {tool === "adjust" && <AdjustmentGroup group="light" />}
         {tool === "color" && <AdjustmentGroup group="color" />}
