@@ -12,6 +12,7 @@
  * Nothing here throws to its caller: persistence is a convenience, and a failure never interrupts
  * editing. A failure is warned about and reported in the result where the caller can use it.
  */
+import { normalizeVersions, type Version } from "./versions";
 import type { EditState, MaskLayer } from "@/types/editor";
 import { openIdbKv, type Kv } from "./kv";
 import { SESSION_SCHEMA_VERSION } from "./sessionSchema";
@@ -47,6 +48,7 @@ export const META_KEY = "meta";
 export const LEGACY_KEY = "current";
 export const photoKey = (id: string) => `photo:${id}`;
 export const thumbKey = (id: string) => `thumb:${id}`;
+export const versionsKey = (id: string) => `versions:${id}`;
 
 export type SaveResult = { ok: true } | { ok: false; reason: "quota" | "failed" };
 
@@ -151,6 +153,7 @@ export async function writeThumbnail(kv: Kv, id: string, thumbnail: Blob): Promi
 export async function removePhoto(kv: Kv, id: string): Promise<void> {
   await kv.delete(photoKey(id));
   await kv.delete(thumbKey(id));
+  await kv.delete(versionsKey(id));
   const meta = await readMeta(kv);
   if (meta) {
     const order = meta.order.filter((other) => other !== id);
@@ -335,7 +338,9 @@ export async function removeStored(
   order: readonly string[],
   activeId: string | null,
 ): Promise<SaveResult> {
-  await Promise.allSettled([kv.delete(photoKey(id)), kv.delete(thumbKey(id))]);
+  await Promise.allSettled(
+    [photoKey(id), thumbKey(id), versionsKey(id)].map((key) => kv.delete(key)),
+  );
   return saveIndex(
     kv,
     order.filter((other) => other !== id),
@@ -406,7 +411,8 @@ export async function clearAll(kv: Kv): Promise<void> {
       key === META_KEY ||
       key === LEGACY_KEY ||
       key.startsWith("photo:") ||
-      key.startsWith("thumb:"),
+      key.startsWith("thumb:") ||
+      key.startsWith("versions:"),
   );
   await Promise.allSettled(ours.map((key) => kv.delete(key)));
 }
@@ -474,3 +480,12 @@ export const removeStoredPhoto = (id: string, order: readonly string[], activeId
 
 export const saveLibraryThumbnail = (id: string, thumbnail: Blob) =>
   withStore<SaveResult>({ ok: false, reason: "failed" }, (kv) => saveThumbnail(kv, id, thumbnail));
+
+export const loadVersions = (id: string) =>
+  withStore<Version[]>([], async (kv) => normalizeVersions(await kv.get(versionsKey(id))));
+
+export const saveVersions = (id: string, versions: readonly Version[]) =>
+  withStore(false, async (kv) => {
+    await kv.put(versionsKey(id), versions);
+    return true;
+  });

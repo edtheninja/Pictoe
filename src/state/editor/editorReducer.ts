@@ -130,6 +130,7 @@ type Action =
   | { type: "paintMaskStroke"; id: string; stroke: MaskStroke }
   | { type: "setMaskLayerAdjustment"; id: string; key: keyof LocalAdjustments; value: number }
   | { type: "recordMaskHistory" }
+  | { type: "restoreVersion"; edit: EditState; maskLayers: MaskLayer[] }
   // Puts back what was there before a brush stroke that turned out to be the start of a pinch.
   | { type: "cancelMaskStroke"; before: Pick<State, "maskLayers" | "past" | "future"> }
   | { type: "setMaskBrushSize"; value: number }
@@ -307,6 +308,15 @@ function reducer(state: State, action: Action): State {
       return { ...state, showOriginal: action.value };
     case "cancelMaskStroke":
       return { ...state, ...action.before };
+
+    case "restoreVersion":
+      return {
+        ...state,
+        ...pushHistory(state),
+        edit: action.edit,
+        maskLayers: action.maskLayers,
+        activeMaskLayerId: null,
+      };
 
     case "recordMaskHistory":
       return { ...state, ...pushHistory(state) };

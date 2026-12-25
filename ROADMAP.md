@@ -358,3 +358,8 @@ Social feed · user profiles · community · template marketplace · collaborati
 3200 px render shrunk to 800 px. Allowed mean gap in levels out of 255: sharpness 1, texture 0.8,
 noise 0.6, everything else 0.5; grain is compared by strength only (preview 0.75 to 1.3 of export).
 Not covered yet: masks after transforms, healed edges, and Safari's fallback blur.
+
+### Named versions (PRD R10), first part
+
+Save, compare in place (same zoom), restore as one undo step, delete; up to 20 per photo, kept in
+this browser under their own key. Not yet: side by side with a divider, renaming, cloud sync.

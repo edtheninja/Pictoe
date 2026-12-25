@@ -3,6 +3,7 @@ import { ArrowLeft, ImagePlus, Redo2, Undo2, X } from "lucide-react";
 import { ACCEPT_ATTRIBUTE } from "@/engine/image/load";
 import { useEditor } from "@/state/editor/EditorContext";
 import { ExportControl } from "@/components/editor/ExportControl";
+import { VersionsPanel } from "@/components/editor/VersionsPanel";
 import { HistoryPanel } from "@/components/editor/HistoryPanel";
 import { PhotosSheet } from "@/components/editor/PhotosSheet";
 import { useRemovePhoto } from "@/components/editor/useRemovePhoto";
@@ -41,7 +42,7 @@ export function EditorHeader() {
         <p className="truncate text-xs text-text-muted">{state.source?.name ?? "Untitled image"}</p>
       </div>
 
-      <div className="ml-auto flex items-center gap-1">
+      <div className="ml-auto flex items-center gap-1 max-[400px]:gap-0.5 max-[400px]:[&>button[aria-label]]:px-1">
         <PhotosSheet />
         <button
           type="button"
@@ -86,6 +87,7 @@ export function EditorHeader() {
           <Redo2 className="h-4 w-4" />
         </button>
 
+        <VersionsPanel />
         <HistoryPanel />
 
         <ExportControl />

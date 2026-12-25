@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { quickValue } from "@/engine/image/quickActions";
 import { quickPreview } from "@/engine/image/quickPreview";
+import { versionPreview } from "@/engine/storage/versionPreview";
 import { rangeHighlight } from "@/engine/image/rangeHighlight";
 import { histogramStore } from "@/engine/image/histogramStore";
 import { renderImage, outputSize } from "@/engine/image/render";
@@ -18,7 +19,11 @@ const MAX_ZOOM = 8;
 
 export function Canvas() {
   const { state, setViewport, setError } = useEditor();
-  const { source, edit, viewport, showOriginal, activeTool, maskLayers } = state;
+  const { source, viewport, showOriginal, activeTool } = state;
+  // A saved version being compared is drawn in place of the current work.
+  const compared = useSyncExternalStore(versionPreview.subscribe, versionPreview.get, () => null);
+  const edit = compared?.edit ?? state.edit;
+  const maskLayers = compared?.maskLayers ?? state.maskLayers;
   const containerRef = useRef<HTMLDivElement>(null);
   const highlighted = useSyncExternalStore(
     rangeHighlight.subscribe,

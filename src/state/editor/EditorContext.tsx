@@ -15,6 +15,7 @@ import {
   type CropRect,
   type EditState,
   type LocalAdjustments,
+  type MaskLayer,
   type MaskOrigin,
   type MaskShape,
   type MaskStroke,
@@ -125,6 +126,8 @@ type EditorApi = {
   paintMaskStroke: (id: string, stroke: MaskStroke) => void;
   setMaskLayerAdjustment: (id: string, key: keyof LocalAdjustments, value: number) => void;
   recordMaskHistory: () => void;
+  /** Puts a saved version back as one undoable step. */
+  restoreVersion: (edit: EditState, maskLayers: MaskLayer[]) => void;
   /** Like recordMaskHistory, and returns a function that undoes the stroke without a trace. */
   startMaskStroke: () => () => void;
   setMaskBrushSize: (value: number) => void;
@@ -279,6 +282,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
       setMaskLayerAdjustment: (id, key, value) =>
         dispatch({ type: "setMaskLayerAdjustment", id, key, value }),
       recordMaskHistory: () => dispatch({ type: "recordMaskHistory" }),
+      restoreVersion: (edit, maskLayers) => dispatch({ type: "restoreVersion", edit, maskLayers }),
       startMaskStroke: () => {
         const { maskLayers, past, future } = stateRef.current;
         dispatch({ type: "recordMaskHistory" });
