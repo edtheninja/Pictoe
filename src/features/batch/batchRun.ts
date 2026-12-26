@@ -99,6 +99,8 @@ export type BatchRunOptions = {
   signal?: AbortSignal;
   onProgress?: (progress: BatchProgress) => void;
   onItem?: (item: BatchItem) => void;
+  /** Names already written, so a retry doesn't reuse one. */
+  takenNames?: readonly string[];
 };
 
 /** The edit a batch gives every photo: untouched, then the look on top. */
@@ -126,6 +128,7 @@ async function runJobs(
   const { signal, onProgress, onItem } = options;
   const items: BatchItem[] = [];
   const usedNames = new Set<string>();
+  for (const name of options.takenNames ?? []) uniqueFileName(name, usedNames);
   const total = jobs.length;
   let cancelled = false;
 

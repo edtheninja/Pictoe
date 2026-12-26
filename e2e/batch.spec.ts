@@ -162,6 +162,8 @@ test.describe("batch export", () => {
       Buffer.from("this is not really a picture"),
     ]);
     await choose(page, [png("good.png", await makePng(page, 400, 300)), png("broken.png", broken)]);
+    await dialog(page).getByText("File names", { exact: true }).click();
+    await expect(page.getByRole("list", { name: "File names" })).toContainText("good-pictoe.jpg");
     await dialog(page)
       .getByRole("button", { name: /^Apply to 2 photos/ })
       .click();
@@ -179,6 +181,13 @@ test.describe("batch export", () => {
     expect(readZip(await readFile((await download.path())!)).map((f) => f.name)).toEqual([
       "good-pictoe.jpg",
     ]);
+
+    // Retrying runs the failed photo only; the finished one stays as it was.
+    await dialog(page).getByRole("button", { name: "Retry 1 failed" }).click();
+    await expect(dialog(page).getByText("1 photo saved, 1 skipped.")).toBeVisible({
+      timeout: 60_000,
+    });
+    await expect(page.getByRole("list", { name: "Results" }).getByRole("listitem")).toHaveCount(2);
   });
 
   test("cannot be closed while running, and Cancel stops it but keeps what is done", async ({

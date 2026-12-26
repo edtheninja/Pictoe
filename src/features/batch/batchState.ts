@@ -38,6 +38,7 @@ export type BatchAction =
   | { type: "progress"; progress: BatchProgress }
   | { type: "item"; item: BatchItem }
   | { type: "cancelRequested" }
+  | { type: "retry"; total: number }
   | { type: "finished"; outcome: BatchOutcome }
   | { type: "reset" };
 
@@ -80,6 +81,11 @@ export function batchReducer(state: BatchState, action: BatchAction): BatchState
         cancelled: action.outcome.cancelled,
         remaining: action.outcome.remaining,
       };
+    case "retry":
+      // The chosen files stay; progress counts only the photos being tried again.
+      return state.phase === "done"
+        ? { ...initialBatchState, files: state.files, phase: "running", total: action.total }
+        : state;
     case "reset":
       return initialBatchState;
   }

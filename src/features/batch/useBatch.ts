@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { failedPositions, mergeRetry } from "./batchRetry";
 import { planBatch } from "./batchPlan";
 import {
   browserBatchDeps,
   runBatch,
   runSessionBatch,
+  type BatchOutcome,
+  type BatchRunOptions,
   type BatchSettings,
   type ExportSettings,
   type SessionPhoto,
@@ -17,6 +20,10 @@ export function useBatch() {
   const [state, dispatch] = useReducer(batchReducer, initialBatchState);
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const controller = useRef<AbortController | null>(null);
+  /** Runs the last batch's photos at the given positions, with the settings it started with. */
+  const rerun = useRef<
+    ((positions: number[], options: BatchRunOptions) => Promise<BatchOutcome>) | null
+  >(null);
   const plan = useMemo(() => planBatch(state.files), [state.files]);
 
   // Closing the page's tool (or the dialog) must not leave a batch running unseen.
@@ -40,6 +47,13 @@ export function useBatch() {
       controller.current = abort;
       setDownloadError(null);
       dispatch({ type: "start", total: photos.length });
+      rerun.current = (positions, options) =>
+        runBatch(
+          positions.map((i) => photos[i]!),
+          settings,
+          browserBatchDeps(),
+          options,
+        );
       const outcome = await runBatch(photos, settings, browserBatchDeps(), {
         signal: abort.signal,
         onProgress: (progress) => dispatch({ type: "progress", progress }),
@@ -59,6 +73,13 @@ export function useBatch() {
       controller.current = abort;
       setDownloadError(null);
       dispatch({ type: "start", total: photos.length });
+      rerun.current = (positions, options) =>
+        runSessionBatch(
+          positions.map((i) => photos[i]!),
+          settings,
+          browserBatchDeps(),
+          options,
+        );
       const outcome = await runSessionBatch(photos, settings, browserBatchDeps(), {
         signal: abort.signal,
         onProgress: (progress) => dispatch({ type: "progress", progress }),
@@ -69,6 +90,32 @@ export function useBatch() {
     },
     [],
   );
+
+  const retryFailed = useCallback(async () => {
+    const previous = state.items;
+    const positions = failedPositions(previous);
+    if (positions.length === 0 || !rerun.current) return;
+    const abort = new AbortController();
+    controller.current = abort;
+    setDownloadError(null);
+    dispatch({ type: "retry", total: positions.length });
+    const outcome = await rerun.current(positions, {
+      signal: abort.signal,
+      takenNames: previous.flatMap((i) => (i.status === "saved" ? [i.fileName] : [])),
+      onProgress: (progress) => dispatch({ type: "progress", progress }),
+      onItem: (item) => dispatch({ type: "item", item }),
+    });
+    controller.current = null;
+    // Photos not reached before a cancel are still listed as failed, so nothing is "remaining".
+    dispatch({
+      type: "finished",
+      outcome: {
+        items: mergeRetry(previous, positions, outcome.items),
+        cancelled: false,
+        remaining: 0,
+      },
+    });
+  }, [state.items]);
 
   const cancel = useCallback(() => {
     controller.current?.abort();
@@ -107,5 +154,6 @@ export function useBatch() {
     startSession,
     cancel,
     download,
+    retryFailed,
   };
 }

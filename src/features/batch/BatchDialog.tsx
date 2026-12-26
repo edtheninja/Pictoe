@@ -21,6 +21,7 @@ import {
   summarizeBatch,
   type BatchSizeChoice,
 } from "./batchOptions";
+import { failedPositions, predictNames } from "./batchRetry";
 import { MAX_BATCH_PHOTOS } from "./batchPlan";
 import type { BatchSettings } from "./batchRun";
 import { useBatch } from "./useBatch";
@@ -394,6 +395,23 @@ export function BatchDialog({
               </p>
             </div>
 
+            {canStart && (
+              <details className="text-[12px] text-text-muted">
+                <summary className="cursor-pointer text-text-secondary">File names</summary>
+                <ul aria-label="File names" className="mt-xs max-h-24 overflow-y-auto">
+                  {predictNames(
+                    (mode === "session" ? photos : plan.accepted).map((p) => p.name),
+                    template,
+                    format,
+                  ).map((name) => (
+                    <li key={name} className="truncate">
+                      {name}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
+
             <button
               type="button"
               onClick={begin}
@@ -481,6 +499,15 @@ export function BatchDialog({
               >
                 Download zip
               </button>
+              {failedPositions(state.items).length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => void batch.retryFailed()}
+                  className="rounded-md border border-border px-md py-2 text-[13px] text-text-primary transition-colors duration-150 hover:border-accent hover:text-accent"
+                >
+                  Retry {failedPositions(state.items).length} failed
+                </button>
+              )}
               <button
                 type="button"
                 onClick={batch.reset}

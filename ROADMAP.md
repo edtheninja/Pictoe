@@ -379,6 +379,11 @@ request. Crop, masks and repairs are never pasted.
 Thumbnails, exclusions, one operation, per-photo failures, and a batch undo that leaves photos edited
 since unless told to overwrite. The batch undo lasts until the page is reloaded.
 
+### Export queue (PRD R15)
+
+The batch dialog lists the expected file names before a run and can retry only the failed photos,
+keeping the finished ones. Width and height in names are filled in as each photo is opened.
+
 ### Named versions (PRD R10), first part
 
 Save, compare in place (same zoom), restore as one undo step, delete; up to 20 per photo, kept in
