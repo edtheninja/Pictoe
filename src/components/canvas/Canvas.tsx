@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { quickValue } from "@/engine/image/quickActions";
-import { quickPreview } from "@/engine/image/quickPreview";
+import { isStale, quickPreview } from "@/engine/image/quickPreview";
 import { versionPreview } from "@/engine/storage/versionPreview";
 import { rangeHighlight } from "@/engine/image/rangeHighlight";
 import { histogramStore } from "@/engine/image/histogramStore";
@@ -30,7 +30,9 @@ export function Canvas() {
     rangeHighlight.get,
     () => null,
   );
-  const quick = useSyncExternalStore(quickPreview.subscribe, quickPreview.get, () => null);
+  const asked = useSyncExternalStore(quickPreview.subscribe, quickPreview.get, () => null);
+  // Out of date as soon as the work changes, and then it isn't drawn.
+  const quick = asked && !isStale(asked, state) ? asked : null;
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const frameRef = useRef<number | null>(null);
   const [box, setBox] = useState({ width: 0, height: 0 });

@@ -1,6 +1,6 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { QUICK_ACTIONS, quickValue } from "@/engine/image/quickActions";
-import { quickPreview } from "@/engine/image/quickPreview";
+import { isStale, quickPreview } from "@/engine/image/quickPreview";
 import { useEditor } from "@/state/editor/EditorContext";
 
 /** `layerId` is the area the actions change; null means the whole photo. */
@@ -17,10 +17,12 @@ export function QuickActions({ layerId }: { layerId: string | null }) {
   const before = active
     ? (layer ? layer.adjustments : state.edit.adjustments)[active.action.key]
     : 0;
+  const stale = active ? isStale(active, state) : false;
+  const from = { edit: state.edit, maskLayers: state.maskLayers };
   const after = active ? quickValue(active.action, before, active.strength) : 0;
 
   const apply = () => {
-    if (!active) return;
+    if (!active || stale) return;
     if (layer) {
       recordMaskHistory();
       setMaskLayerAdjustment(layer.id, active.action.key, after);
@@ -39,14 +41,35 @@ export function QuickActions({ layerId }: { layerId: string | null }) {
             key={action.id}
             type="button"
             aria-pressed={active?.action.id === action.id}
-            onClick={() => quickPreview.set({ action, strength: 100, layerId })}
+            onClick={() => quickPreview.set({ action, strength: 100, layerId, from })}
             className="rounded-md border border-border px-2.5 py-1.5 text-xs hover:bg-muted aria-pressed:border-accent"
           >
             {action.label}
           </button>
         ))}
       </div>
-      {active && (
+      {active && stale && (
+        <div role="status" className="space-y-2 rounded-md bg-muted p-2 text-xs">
+          <p>Your edit changed, so this preview is out of date.</p>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => quickPreview.set({ ...active, from })}
+              className="flex-1 rounded-md border border-accent py-1.5 font-medium"
+            >
+              Recompute
+            </button>
+            <button
+              type="button"
+              onClick={() => quickPreview.set(null)}
+              className="flex-1 rounded-md border border-border py-1.5"
+            >
+              Discard
+            </button>
+          </div>
+        </div>
+      )}
+      {active && !stale && (
         <div className="space-y-2 rounded-md bg-muted p-2 text-xs">
           <label className="flex items-center gap-2">
             Strength

@@ -359,6 +359,11 @@ Social feed · user profiles · community · template marketplace · collaborati
 noise 0.6, everything else 0.5; grain is compared by strength only (preview 0.75 to 1.3 of export).
 Not covered yet: masks after transforms, healed edges, and Safari's fallback blur.
 
+### Manual work during previews (PRD R11)
+
+Quick actions are worked out from the current values, and a preview goes out of date when the work
+changes; it can be recomputed or discarded.
+
 ### Named versions (PRD R10), first part
 
 Save, compare in place (same zoom), restore as one undo step, delete; up to 20 per photo, kept in

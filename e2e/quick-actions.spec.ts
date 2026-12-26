@@ -34,3 +34,16 @@ test("noise sliders are in Detail", async ({ page }) => {
   await expect(page.getByRole("slider", { name: "Noise reduction" })).toBeVisible();
   await expect(page.getByRole("slider", { name: "Colour noise" })).toBeVisible();
 });
+
+test("an edit made during a preview puts it out of date until recomputed", async ({ page }) => {
+  await openTestPhoto(page);
+  await page.getByRole("button", { name: "Open shadows" }).click();
+  const exposure = page.getByRole("slider", { name: "Exposure" });
+  await exposure.focus();
+  await exposure.press("ArrowRight");
+  await expect(page.getByText("this preview is out of date")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Apply" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Recompute" }).click();
+  await page.getByRole("button", { name: "Apply" }).click();
+  await expect(exposure).toHaveAttribute("aria-valuenow", "1");
+});
