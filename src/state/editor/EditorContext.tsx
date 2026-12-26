@@ -78,6 +78,8 @@ type EditorApi = {
   exportablePhotos: () => ExportablePhoto[];
   /** What to tell the person about whether their photos are being kept; null when all is well. */
   storageNote: string | null;
+  /** How much stored photo data there is, in bytes. */
+  storageBytes: number;
   /** Closes everything and deletes every saved photo: back to the import screen. */
   closeImage: () => void;
   /** live drag: updates value without touching history */
@@ -227,6 +229,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
       movePhoto: library.movePhoto,
       exportablePhotos: library.exportablePhotos,
       storageNote: library.storageNote,
+      storageBytes: library.storageBytes,
       closeImage: library.closeAll,
       setAdjustment: (key, value) => dispatch({ type: "setAdjustment", key, value }),
       beginInteraction,

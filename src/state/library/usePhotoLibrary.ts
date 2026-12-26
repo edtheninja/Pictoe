@@ -669,6 +669,7 @@ export function usePhotoLibrary({ state, stateRef, dispatch }: Args) {
     exportablePhotos,
     /** What to tell the person about whether their photos are being kept; null when all is well. */
     storageNote: storageNote(storage),
+    storageBytes: storage.photoBytes,
     /** For the autosave, which lives beside the editor's state: say how a save of the open photo went. */
     reportSave: trackRecord,
     closeAll,

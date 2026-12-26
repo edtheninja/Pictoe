@@ -364,6 +364,11 @@ Not covered yet: masks after transforms, healed edges, and Safari's fallback blu
 Quick actions are worked out from the current values, and a preview goes out of date when the work
 changes; it can be recomputed or discarded.
 
+### Multi-photo workspace (PRD R12)
+
+`e2e/workspace.spec.ts` covers ten photos: switching, reload, edits, versions and the open photo.
+The storage warning shows how much the photos use. Its quota case has unit tests only.
+
 ### Named versions (PRD R10), first part
 
 Save, compare in place (same zoom), restore as one undo step, delete; up to 20 per photo, kept in
