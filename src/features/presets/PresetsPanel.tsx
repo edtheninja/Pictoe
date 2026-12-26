@@ -30,6 +30,7 @@ import {
   pasteGroups,
   sameLook,
 } from "@/engine/image/editClipboard";
+import { ApplyToOthersDialog } from "./ApplyToOthersDialog";
 import { BatchDialog } from "@/features/batch/BatchDialog";
 
 /**
@@ -42,12 +43,13 @@ const TILE_ROW =
 const TILE = "flex w-[76px] shrink-0 flex-col gap-1 lg:w-auto";
 
 export function PresetsPanel() {
-  const { state, isEdited, applyEdit, copiedLook, copyEdits, pasteEdits } = useEditor();
+  const { state, isEdited, applyEdit, copiedLook, copyEdits, pasteEdits, photos } = useEditor();
   const [userPresets, setUserPresets] = useState<StoredPreset[]>([]);
   const [naming, setNaming] = useState(false);
   const [name, setName] = useState("");
   const [fileNote, setFileNote] = useState<string | null>(null);
   const [batchOpen, setBatchOpen] = useState(false);
+  const [othersOpen, setOthersOpen] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   // A small copy of the photo, made once, that every preset's thumbnail is drawn from.
   const thumbBase = useThumbnailBase(state.source);
@@ -281,6 +283,16 @@ export function PresetsPanel() {
         >
           Apply to many photos…
         </button>
+        {photos.length >= 2 && (
+          <button
+            type="button"
+            onClick={() => setOthersOpen(true)}
+            className="mt-xs w-full rounded-md border border-border px-sm py-1.5 text-[12px] text-text-secondary hover:border-accent hover:text-accent"
+          >
+            Apply to other photos…
+          </button>
+        )}
+        <ApplyToOthersDialog open={othersOpen} onOpenChange={setOthersOpen} />
         <BatchDialog open={batchOpen} onOpenChange={setBatchOpen} userPresets={userPresets} />
       </div>
 

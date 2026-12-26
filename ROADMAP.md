@@ -374,6 +374,11 @@ The storage warning shows how much the photos use. Its quota case has unit tests
 Paste replaces the chosen groups only: Light, Colour and Curves by default, Detail and Effects on
 request. Crop, masks and repairs are never pasted.
 
+### Apply to other photos (PRD R14)
+
+Thumbnails, exclusions, one operation, per-photo failures, and a batch undo that leaves photos edited
+since unless told to overwrite. The batch undo lasts until the page is reloaded.
+
 ### Named versions (PRD R10), first part
 
 Save, compare in place (same zoom), restore as one undo step, delete; up to 20 per photo, kept in

@@ -489,3 +489,10 @@ export const saveVersions = (id: string, versions: readonly Version[]) =>
     await kv.put(versionsKey(id), versions);
     return true;
   });
+
+/** Rewrites one stored photo's edit, leaving the rest of its record as it was. */
+export const saveStoredEdit = (id: string, edit: EditState) =>
+  withStore<SaveResult>({ ok: false, reason: "failed" }, async (kv) => {
+    const record = await readRecord(kv, id);
+    return record ? writeRecord(kv, { ...record, edit }) : { ok: false, reason: "failed" };
+  });

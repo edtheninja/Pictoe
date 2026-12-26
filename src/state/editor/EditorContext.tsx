@@ -77,6 +77,17 @@ type EditorApi = {
   movePhoto: (id: string, delta: -1 | 1) => number | null;
   /** Every photo with the edit and local areas it has now, for exporting them all. */
   exportablePhotos: () => ExportablePhoto[];
+  /** Puts chosen groups of a look on other photos, saving each and counting what failed. */
+  applyLookToPhotos: (
+    ids: readonly string[],
+    look: CopiedLook,
+    groups: readonly PasteGroup[],
+  ) => Promise<{ changed: number; unchanged: number; failed: string[] }>;
+  undoLookBatch: (
+    overwrite: boolean,
+  ) => Promise<{ restored: number; changed: number; failed: string[] }>;
+  /** How many photos the last batch could still put back. */
+  lookBatchSize: number;
   /** What to tell the person about whether their photos are being kept; null when all is well. */
   storageNote: string | null;
   /** How much stored photo data there is, in bytes. */
@@ -230,6 +241,9 @@ export function EditorProvider({ children }: { children: ReactNode }) {
       reorderPhoto: library.reorderPhoto,
       movePhoto: library.movePhoto,
       exportablePhotos: library.exportablePhotos,
+      applyLookToPhotos: library.applyLookToPhotos,
+      undoLookBatch: library.undoLookBatch,
+      lookBatchSize: library.lookBatchSize,
       storageNote: library.storageNote,
       storageBytes: library.storageBytes,
       closeImage: library.closeAll,

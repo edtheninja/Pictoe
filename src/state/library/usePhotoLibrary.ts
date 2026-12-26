@@ -6,6 +6,8 @@
  * Only one photo is ever decoded and open. Every other photo is a Blob in the library (and in
  * storage); switching swaps which one the editor holds.
  */
+import { editWithLook, planUndo, type BatchRecord } from "./batchApply";
+import type { CopiedLook, PasteGroup } from "@/engine/image/editClipboard";
 import {
   useCallback,
   useEffect,
@@ -36,6 +38,7 @@ import {
   saveAddedPhotos,
   saveLibraryIndex,
   saveLibraryThumbnail,
+  saveStoredEdit,
   type LibraryRecord,
   type SaveResult,
   type SavedSession,
@@ -655,6 +658,83 @@ export function usePhotoLibrary({ state, stateRef, dispatch }: Args) {
     }));
   }, [stateRef]);
 
+  /** The last look applied to other photos. Kept for this visit only. */
+  const lastBatch = useRef<BatchRecord[]>([]);
+  const [lookBatchSize, setLookBatchSize] = useState(0);
+
+  /** The edit a photo has now: the open one's lives in the editor. */
+  const editOf = useCallback(
+    (id: string): EditState | null => {
+      const open = stateRef.current.source;
+      if (open && idFor(open) === id) return stateRef.current.edit;
+      return libraryRef.current.photos.find((p) => p.id === id)?.edit ?? null;
+    },
+    [stateRef],
+  );
+
+  /** Saves a photo's new edit and adds it to that photo's own undo history. */
+  const putEdit = useCallback(
+    async (id: string, edit: EditState): Promise<boolean> => {
+      const open = stateRef.current.source;
+      if (open && idFor(open) === id) {
+        dispatch({ type: "applyEdit", edit });
+        return true;
+      }
+      const result = await saveStoredEdit(id, edit);
+      trackRecord(result);
+      const entry = libraryRef.current.photos.find((p) => p.id === id);
+      if (!result.ok || !entry) return false;
+      const before = { edit: entry.edit, maskLayers: entry.maskLayers, activeMaskLayerId: null };
+      act({ type: "updateWorking", id, edit, past: [...entry.past, before], future: [] });
+      thumbEdits.current.set(id, edit);
+      void thumbnailFromBlob(entry.blob, edit).then(
+        (thumbnail) => thumbnail && attachThumbnail(id, thumbnail),
+      );
+      return true;
+    },
+    [act, attachThumbnail, dispatch, stateRef, trackRecord],
+  );
+
+  const nameOf = (id: string) => libraryRef.current.photos.find((p) => p.id === id)?.name ?? id;
+
+  const applyLookToPhotos = useCallback(
+    async (ids: readonly string[], look: CopiedLook, groups: readonly PasteGroup[]) => {
+      const done: BatchRecord[] = [];
+      const failed: string[] = [];
+      let unchanged = 0;
+      for (const id of ids) {
+        const before = editOf(id);
+        if (!before) continue;
+        const after = editWithLook(before, look, groups);
+        if (!after) unchanged += 1;
+        else if (await putEdit(id, after)) done.push({ id, before, after });
+        else failed.push(nameOf(id));
+      }
+      lastBatch.current = done;
+      setLookBatchSize(done.length);
+      return { changed: done.length, unchanged, failed };
+    },
+    [editOf, putEdit],
+  );
+
+  const undoLookBatch = useCallback(
+    async (overwrite: boolean) => {
+      const { restore, changed } = planUndo(lastBatch.current, editOf, overwrite);
+      const failed: string[] = [];
+      const left = [...changed];
+      for (const record of restore) {
+        if (!(await putEdit(record.id, record.before))) {
+          failed.push(nameOf(record.id));
+          left.push(record);
+        }
+      }
+      lastBatch.current = left;
+      setLookBatchSize(left.length);
+      return { restored: restore.length - failed.length, changed: changed.length, failed };
+    },
+    [editOf, putEdit],
+  );
+
   const removeAndForget = useCallback((id: string) => void removePhoto(id), [removePhoto]);
   const isRemoved = useCallback((id: string) => removedIds.current.has(id), []);
 
@@ -667,6 +747,9 @@ export function usePhotoLibrary({ state, stateRef, dispatch }: Args) {
     reorderPhoto,
     movePhoto,
     exportablePhotos,
+    applyLookToPhotos,
+    undoLookBatch,
+    lookBatchSize,
     /** What to tell the person about whether their photos are being kept; null when all is well. */
     storageNote: storageNote(storage),
     storageBytes: storage.photoBytes,
