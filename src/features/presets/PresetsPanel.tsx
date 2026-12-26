@@ -21,7 +21,15 @@ import { BUILTIN_PRESETS } from "./builtinPresets";
 import { presetEdit, presetFromEdit } from "./presetLook";
 import { PresetThumbnail } from "./PresetThumbnail";
 import { useThumbnailBase } from "./useThumbnailBase";
-import { copyLook, describeLook, isPlainLook, sameLook } from "@/engine/image/editClipboard";
+import {
+  copyLook,
+  DEFAULT_PASTE_GROUPS,
+  describeLook,
+  isPlainLook,
+  PASTE_GROUPS,
+  pasteGroups,
+  sameLook,
+} from "@/engine/image/editClipboard";
 import { BatchDialog } from "@/features/batch/BatchDialog";
 
 /**
@@ -108,7 +116,11 @@ export function PresetsPanel() {
 
   const canCopy = !isPlainLook(copyLook(state.edit));
   // Pasting what this photo already has would change nothing, so it is not offered.
-  const canPaste = copiedLook !== null && !sameLook(copyLook(state.edit), copiedLook);
+  const [groups, setGroups] = useState(DEFAULT_PASTE_GROUPS);
+  const canPaste =
+    copiedLook !== null &&
+    !sameLook(copyLook(state.edit), pasteGroups(state.edit, copiedLook, groups));
+  const replaced = PASTE_GROUPS.filter((g) => groups.includes(g.id)).map((g) => g.label);
 
   return (
     <div className="flex flex-col gap-md">
@@ -125,7 +137,7 @@ export function PresetsPanel() {
           </button>
           <button
             type="button"
-            onClick={pasteEdits}
+            onClick={() => pasteEdits(groups)}
             disabled={!canPaste}
             className="flex-1 rounded-md border border-border px-sm py-1.5 text-[12px] text-text-secondary transition-colors duration-150 hover:border-accent hover:text-accent disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-border disabled:hover:text-text-secondary"
           >
@@ -137,6 +149,31 @@ export function PresetsPanel() {
             ? `Copied: ${describeLook(copiedLook)}. Crop, healing and local areas stay with each photo.`
             : "Copy this photo's look to paste it onto another."}
         </p>
+        {copiedLook && (
+          <fieldset className="mt-xs">
+            <legend className="text-[12px] text-text-secondary">
+              {replaced.length > 0
+                ? `Paste will replace: ${replaced.join(", ")}.`
+                : "Choose what to paste."}
+            </legend>
+            <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
+              {PASTE_GROUPS.map((g) => (
+                <label key={g.id} className="flex items-center gap-1 text-[12px]">
+                  <input
+                    type="checkbox"
+                    checked={groups.includes(g.id)}
+                    onChange={(e) =>
+                      setGroups(
+                        e.target.checked ? [...groups, g.id] : groups.filter((id) => id !== g.id),
+                      )
+                    }
+                  />
+                  {g.label}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        )}
       </div>
 
       <div>

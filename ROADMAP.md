@@ -369,6 +369,11 @@ changes; it can be recomputed or discarded.
 `e2e/workspace.spec.ts` covers ten photos: switching, reload, edits, versions and the open photo.
 The storage warning shows how much the photos use. Its quota case has unit tests only.
 
+### Selective paste (PRD R13)
+
+Paste replaces the chosen groups only: Light, Colour and Curves by default, Detail and Effects on
+request. Crop, masks and repairs are never pasted.
+
 ### Named versions (PRD R10), first part
 
 Save, compare in place (same zoom), restore as one undo step, delete; up to 20 per photo, kept in

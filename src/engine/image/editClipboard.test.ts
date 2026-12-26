@@ -9,6 +9,10 @@ import {
   loadLook,
   normalizeLook,
   pasteLook,
+  DEFAULT_PASTE_GROUPS,
+  PASTE_GROUPS,
+  pasteGroupOf,
+  pasteGroups,
   sameLook,
   saveLook,
 } from "./editClipboard";
@@ -172,5 +176,32 @@ describe("remembering the copied look", () => {
     expect(() => saveLook(copyLook(warm()), broken)).not.toThrow();
     expect(loadLook(null)).toBeNull();
     expect(() => saveLook(copyLook(warm()), null)).not.toThrow();
+  });
+});
+
+describe("pasteGroups", () => {
+  const photo = copyLook({
+    adjustments: { ...DEFAULT_ADJUSTMENTS, exposure: 5, grain: 30 },
+    curves: identityCurves(),
+  });
+  const look = copyLook({
+    adjustments: { ...DEFAULT_ADJUSTMENTS, exposure: 40, saturation: 20, hueRed: 10, grain: 60 },
+    curves: identityCurves(),
+  });
+
+  it("replaces the chosen groups and preserves the rest", () => {
+    const next = pasteGroups(photo, look, DEFAULT_PASTE_GROUPS);
+    expect(next.adjustments).toMatchObject({ exposure: 40, saturation: 20, hueRed: 10, grain: 30 });
+  });
+
+  it("changes nothing with no group chosen", () => {
+    expect(pasteGroups(photo, look, [])).toEqual(photo);
+  });
+
+  it("files every slider under one group", () => {
+    const ids = PASTE_GROUPS.map((g) => g.id);
+    for (const key of Object.keys(DEFAULT_ADJUSTMENTS) as (keyof typeof DEFAULT_ADJUSTMENTS)[]) {
+      expect(ids).toContain(pasteGroupOf(key));
+    }
   });
 });

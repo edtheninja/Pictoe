@@ -10,6 +10,7 @@
  * goes through the small storage helpers at the bottom, which never throw.
  */
 import {
+  ADJUSTMENT_DEFS,
   DEFAULT_ADJUSTMENTS,
   type Adjustments,
   type CurvesState,
@@ -36,6 +37,40 @@ export function copyLook(edit: Pick<EditState, "adjustments" | "curves">): Copie
 /** The part of an edit that pasting a look replaces. Spread it into applyEdit. */
 export function pasteLook(look: CopiedLook): Pick<EditState, "adjustments" | "curves"> {
   return copyLook(look);
+}
+
+/** The parts of a look that can be pasted on their own (PRD R13). */
+export const PASTE_GROUPS = [
+  { id: "light", label: "Light" },
+  { id: "color", label: "Colour" },
+  { id: "curves", label: "Curves" },
+  { id: "detail", label: "Detail" },
+  { id: "effects", label: "Effects" },
+] as const;
+
+export type PasteGroup = (typeof PASTE_GROUPS)[number]["id"];
+
+/** Global tone and colour. */
+export const DEFAULT_PASTE_GROUPS: PasteGroup[] = ["light", "color", "curves"];
+
+/** The colour mixer and colour grading sliders count as colour. */
+export function pasteGroupOf(key: keyof Adjustments): PasteGroup {
+  const group = ADJUSTMENT_DEFS.find((d) => d.key === key)?.group;
+  return group === "light" || group === "detail" || group === "effects" ? group : "color";
+}
+
+/** The chosen groups taken from the look, and everything else as the photo has it. */
+export function pasteGroups(
+  current: Pick<EditState, "adjustments" | "curves">,
+  look: CopiedLook,
+  groups: readonly PasteGroup[],
+): CopiedLook {
+  const result = copyLook(current);
+  for (const key of Object.keys(DEFAULT_ADJUSTMENTS) as (keyof Adjustments)[]) {
+    if (groups.includes(pasteGroupOf(key))) result.adjustments[key] = look.adjustments[key];
+  }
+  if (groups.includes("curves")) result.curves = copyLook(look).curves;
+  return result;
 }
 
 /** How many adjustments are away from their untouched value. */

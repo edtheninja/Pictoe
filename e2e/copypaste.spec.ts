@@ -112,3 +112,31 @@ test.describe("copy and paste edits", () => {
     await expect(pasteButton(page)).toBeDisabled();
   });
 });
+
+test("paste takes tone by default and leaves effects unless they are ticked", async ({ page }) => {
+  await openTestPhoto(page);
+  const exposure = page.getByRole("slider", { name: "Exposure" });
+  const grain = page.getByRole("slider", { name: "Grain" });
+  await exposure.focus();
+  await exposure.press("ArrowRight");
+  await tool(page, "Effects");
+  await grain.focus();
+  await grain.press("End");
+  await tool(page, "Presets");
+  await copyButton(page).click();
+
+  await openAnotherPhoto(page);
+  await tool(page, "Presets");
+  await expect(page.getByText("Paste will replace: Light, Colour, Curves.")).toBeVisible();
+  await pasteButton(page).click();
+  await tool(page, "Effects");
+  await expect(grain).toHaveAttribute("aria-valuenow", "0");
+
+  await tool(page, "Presets");
+  await page.getByRole("checkbox", { name: "Effects" }).check();
+  await pasteButton(page).click();
+  await tool(page, "Effects");
+  await expect(grain).toHaveAttribute("aria-valuenow", "100");
+  await tool(page, "Adjust");
+  await expect(exposure).toHaveAttribute("aria-valuenow", "1");
+});

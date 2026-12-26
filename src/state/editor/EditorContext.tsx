@@ -46,7 +46,8 @@ import {
   copyLook,
   isPlainLook,
   loadLook,
-  pasteLook,
+  pasteGroups,
+  type PasteGroup,
   sameLook,
   saveLook,
   type CopiedLook,
@@ -101,7 +102,8 @@ type EditorApi = {
   /** Copies this photo's look. Does nothing when there is nothing to copy. */
   copyEdits: () => void;
   /** Pastes the copied look onto this photo as one undo step. Crop, healing and local areas stay. */
-  pasteEdits: () => void;
+  /** Replaces only the chosen groups with the copied look. */
+  pasteEdits: (groups: readonly PasteGroup[]) => void;
   undo: () => void;
   redo: () => void;
   jumpToHistory: (index: number) => void;
@@ -253,12 +255,14 @@ export function EditorProvider({ children }: { children: ReactNode }) {
         setCopiedLook(look);
         saveLook(look);
       },
-      pasteEdits: () => {
+      pasteEdits: (groups) => {
         const look = copiedLookRef.current;
         const { source, edit } = stateRef.current;
         // A paste that would change nothing records no history step.
-        if (!look || !source || sameLook(copyLook(edit), look)) return;
-        dispatch({ type: "applyEdit", edit: pasteLook(look) });
+        if (!look || !source) return;
+        const next = pasteGroups(edit, look, groups);
+        if (sameLook(copyLook(edit), next)) return;
+        dispatch({ type: "applyEdit", edit: next });
       },
       undo: () => dispatch({ type: "undo" }),
       redo: () => dispatch({ type: "redo" }),
