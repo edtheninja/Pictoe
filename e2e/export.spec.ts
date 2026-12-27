@@ -136,3 +136,25 @@ test.describe("export size", () => {
     expect(download.suggestedFilename()).toMatch(/\.jpg$/);
   });
 });
+
+test("a slow save shows its progress and can be cancelled without a download", async ({ page }) => {
+  // Draw on the page rather than in a Worker, and hold the encoder back, so the save is slow.
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "Worker", { value: undefined });
+    const encode = HTMLCanvasElement.prototype.toBlob;
+    HTMLCanvasElement.prototype.toBlob = function (done, type, quality) {
+      setTimeout(() => encode.call(this, done, type, quality), 3000);
+    };
+  });
+  await openTestPhoto(page);
+  let downloads = 0;
+  page.on("download", () => (downloads += 1));
+  await page.getByRole("button", { name: "Export", exact: true }).click();
+  await page.getByRole("button", { name: "Save image" }).click();
+  await expect(page.getByRole("progressbar", { name: "Export progress" })).toBeVisible();
+  await expect(page.getByText("Step 1 of 2: drawing your photo")).toBeVisible();
+  await page.getByRole("button", { name: "Cancel export" }).click();
+  await expect(page.getByText("Export cancelled. Your edits are unchanged.")).toBeVisible();
+  await page.waitForTimeout(3500); // past the point where the file would have arrived
+  expect(downloads).toBe(0);
+});

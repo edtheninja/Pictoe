@@ -396,6 +396,11 @@ One capped undo history, cleared of redo by a new edit; versions are kept apart 
 save from another version is first rewritten, its edit data is copied to `original:<id>`; if that
 copy fails, nothing is overwritten. There is no screen for restoring such a copy yet.
 
+### Export progress and gradient controls (PRD R04, R05)
+
+A save shows its step and elapsed time (no percentage: drawing and encoding report none) and can be
+cancelled. Gradient handles are buttons moved with the arrow keys.
+
 ### Named versions (PRD R10), first part
 
 Save, compare in place (same zoom), restore as one undo step, delete; up to 20 per photo, kept in

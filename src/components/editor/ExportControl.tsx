@@ -103,6 +103,15 @@ export function ExportControl() {
   }, [sourceBlob]);
   const colourNote = describeSourceColour(sourceColour);
   const busy = state.processing === "exporting";
+  // What a save is doing and for how long. Drawing and encoding report no percentage.
+  const [finishing, setFinishing] = useState(false);
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    if (!busy) return;
+    setSeconds(0);
+    const timer = setInterval(() => setSeconds((s) => s + 1), 1000);
+    return () => clearInterval(timer);
+  }, [busy]);
 
   const quality =
     qualityMode === "custom"
@@ -213,6 +222,7 @@ export function ExportControl() {
     const mine = ++run.current;
     if (!state.source || !sizeSetting) return;
     setProcessing("exporting");
+    setFinishing(false);
     try {
       const result = await exportImageSafely(
         state.source.element,
@@ -228,6 +238,7 @@ export function ExportControl() {
         getRenderClient(),
       );
       const { blob: encoded } = result;
+      if (mine === run.current) setFinishing(true);
       // Name the file after what the browser actually produced, not just what was asked for.
       const outcome = resolveExportOutcome(format, encoded);
       // Photo info goes into whatever the browser really produced (JPEG, PNG or WebP), sized as
@@ -552,6 +563,15 @@ export function ExportControl() {
           >
             {busy ? "Preparing…" : "Save image"}
           </button>
+          {busy && (
+            <div className="mt-sm space-y-1">
+              <progress aria-label="Export progress" className="h-1.5 w-full accent-accent" />
+              <p role="status" className="text-[12px] text-text-secondary">
+                {finishing ? "Step 2 of 2: adding file details" : "Step 1 of 2: drawing your photo"}
+                {seconds > 0 && ` · ${seconds} s`}
+              </p>
+            </div>
+          )}
           {busy && (
             <button
               type="button"
