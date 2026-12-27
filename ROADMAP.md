@@ -357,7 +357,9 @@ Social feed · user profiles · community · template marketplace · collaborati
 `e2e/fidelity.spec.ts` compares, per operation, the change in an 800 px preview with the change in a
 3200 px render shrunk to 800 px. Allowed mean gap in levels out of 255: sharpness 1, texture 0.8,
 noise 0.6, everything else 0.5; grain is compared by strength only (preview 0.75 to 1.3 of export).
-Not covered yet: masks after transforms, healed edges, and Safari's fallback blur.
+Masks (brush, radial, brightness range), crop with rotation, flip, straighten and perspective, and
+clone and heal strokes are compared too, with a limit of 1 level on the whole picture.
+Not covered: Safari's fallback blur, which needs a check in Safari.
 
 ### Manual work during previews (PRD R11)
 
