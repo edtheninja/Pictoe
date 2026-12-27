@@ -920,3 +920,17 @@ describe("restoreSession (opening a photo that was open before)", () => {
     expect(canUndoState(back)).toBe(false);
   });
 });
+
+describe("edits apart from history (PRD R02)", () => {
+  it("hides only the chosen area, and a change after undo clears redo", () => {
+    let s = reducer(fresh(), { type: "addMaskLayer" });
+    s = reducer(s, { type: "addMaskLayer" });
+    const [first, second] = s.maskLayers;
+    s = reducer(s, { type: "setMaskLayerVisible", id: first!.id, visible: false });
+    expect(s.maskLayers[1]).toBe(second);
+    s = reducer(s, { type: "undo" });
+    expect(canRedoState(s)).toBe(true);
+    s = withExposure(s, 5);
+    expect(canRedoState(s)).toBe(false);
+  });
+});

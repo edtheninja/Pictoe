@@ -377,7 +377,7 @@ request. Crop, masks and repairs are never pasted.
 ### Apply to other photos (PRD R14)
 
 Thumbnails, exclusions, one operation, per-photo failures, and a batch undo that leaves photos edited
-since unless told to overwrite. The batch undo lasts until the page is reloaded.
+since unless told to overwrite. The last batch can still be undone after a reload.
 
 ### Export queue (PRD R15)
 
@@ -389,6 +389,12 @@ keeping the finished ones. Width and height in names are filled in as each photo
 Export shows the output size and sRGB conversion, writes no camera data unless asked, and keeps
 location off unless also asked. HEIC and TIFF camera data is carried into the converted copy.
 Not tried with a real iPhone HEIC file.
+
+### History and old saves (PRD R02, R03)
+
+One capped undo history, cleared of redo by a new edit; versions are kept apart from it. Before a
+save from another version is first rewritten, its edit data is copied to `original:<id>`; if that
+copy fails, nothing is overwritten. There is no screen for restoring such a copy yet.
 
 ### Named versions (PRD R10), first part
 

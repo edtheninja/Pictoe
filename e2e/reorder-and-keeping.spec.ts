@@ -131,6 +131,10 @@ test.describe("putting photos in a different order", () => {
     page,
   }) => {
     await openPhotos(page, await threePhotos(page));
+    // All three must be in place before the press is aimed at one of them.
+    await expect.poll(() => order(page)).toEqual(["red.png", "green.png", "blue.png"]);
+    await expect(heading(page, "red.png")).toBeVisible();
+    await photoButton(page, "green.png").hover(); // waits until it has stopped moving
     const green = (await photoButton(page, "green.png").boundingBox())!;
     await page.mouse.move(green.x + 20, green.y + 20);
     await page.mouse.down();

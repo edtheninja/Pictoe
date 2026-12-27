@@ -395,8 +395,8 @@ test.describe("the strip on a desktop", () => {
 
     // Closing the open photo opens its neighbour, and that is announced too.
     await closeButton(page).click();
-    await expect(spoken("Opened green.png, 2 of 2")).toHaveCount(0);
-    await expect(spoken(/Opened red\.png, 1 of 2|Opened green\.png, 2 of 2/)).toHaveCount(1);
+    // Blue was last, so the one before it opens. It may be announced at once or a moment later.
+    await expect(spoken("Opened green.png, 2 of 2")).toHaveCount(1);
   });
 
   test("keeps the open photo in view when there are more photos than fit", async ({ page }) => {

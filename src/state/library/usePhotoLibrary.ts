@@ -6,7 +6,7 @@
  * Only one photo is ever decoded and open. Every other photo is a Blob in the library (and in
  * storage); switching swaps which one the editor holds.
  */
-import { editWithLook, planUndo, type BatchRecord } from "./batchApply";
+import { editWithLook, loadBatch, planUndo, saveBatch, type BatchRecord } from "./batchApply";
 import type { CopiedLook, PasteGroup } from "@/engine/image/editClipboard";
 import {
   useCallback,
@@ -661,6 +661,15 @@ export function usePhotoLibrary({ state, stateRef, dispatch }: Args) {
   /** The last look applied to other photos. Kept for this visit only. */
   const lastBatch = useRef<BatchRecord[]>([]);
   const [lookBatchSize, setLookBatchSize] = useState(0);
+  const rememberBatch = useCallback((batch: BatchRecord[]) => {
+    lastBatch.current = batch;
+    setLookBatchSize(batch.length);
+    saveBatch(batch);
+  }, []);
+  useEffect(() => {
+    lastBatch.current = loadBatch();
+    setLookBatchSize(lastBatch.current.length);
+  }, []);
 
   /** The edit a photo has now: the open one's lives in the editor. */
   const editOf = useCallback(
@@ -710,11 +719,10 @@ export function usePhotoLibrary({ state, stateRef, dispatch }: Args) {
         else if (await putEdit(id, after)) done.push({ id, before, after });
         else failed.push(nameOf(id));
       }
-      lastBatch.current = done;
-      setLookBatchSize(done.length);
+      rememberBatch(done);
       return { changed: done.length, unchanged, failed };
     },
-    [editOf, putEdit],
+    [editOf, putEdit, rememberBatch],
   );
 
   const undoLookBatch = useCallback(
@@ -728,11 +736,10 @@ export function usePhotoLibrary({ state, stateRef, dispatch }: Args) {
           left.push(record);
         }
       }
-      lastBatch.current = left;
-      setLookBatchSize(left.length);
+      rememberBatch(left);
       return { restored: restore.length - failed.length, changed: changed.length, failed };
     },
-    [editOf, putEdit],
+    [editOf, putEdit, rememberBatch],
   );
 
   const removeAndForget = useCallback((id: string) => void removePhoto(id), [removePhoto]);

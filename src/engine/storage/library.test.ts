@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_EDIT_STATE } from "@/types/editor";
 import {
+  originalKey,
+  writeRecord,
   clearAll,
   LEGACY_PHOTO_ID,
   loadActive,
@@ -591,5 +593,32 @@ describe("thumbnails: loadAll and saveThumbnail", () => {
     });
     await saveActive(db.kv, "a", photo("a.jpg"));
     expect(await saveThumbnail(db.kv, "a", thumb("small"))).toEqual({ ok: false, reason: "quota" });
+  });
+});
+
+describe("keeping an old save before rewriting it (PRD R03)", () => {
+  const old = { id: "a", edit: { rotation: 90 }, maskLayers: [], imageBlob: new Blob(["x"]) };
+  const next = { ...old, edit: DEFAULT_EDIT_STATE } as unknown as Parameters<typeof writeRecord>[1];
+
+  it("keeps the old edit once, without the picture", async () => {
+    const { kv, data } = memoryKv();
+    data.set(photoKey("a"), old);
+    expect(await writeRecord(kv, next)).toEqual({ ok: true });
+    await writeRecord(kv, next);
+    expect(data.get(originalKey("a"))).toEqual({ id: "a", edit: { rotation: 90 }, maskLayers: [] });
+  });
+
+  it("leaves the old save untouched when the copy can't be written", async () => {
+    const { kv, data } = memoryKv();
+    data.set(photoKey("a"), old);
+    const failing = {
+      ...kv,
+      put: async (key: string, value: unknown) => {
+        if (key === originalKey("a")) throw quotaError();
+        return kv.put(key, value);
+      },
+    };
+    expect(await writeRecord(failing, next)).toEqual({ ok: false, reason: "quota" });
+    expect(data.get(photoKey("a"))).toBe(old);
   });
 });

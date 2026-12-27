@@ -76,4 +76,12 @@ test("a look applied to another photo is still there after a reload", async ({ p
   await photoButton(page, "other.png").click();
   await expect(page.getByRole("heading", { name: "Editing other.png in Pictoe" })).toBeVisible();
   await expect(exposure).toHaveAttribute("aria-valuenow", "1");
+
+  // The batch can still be undone after the reload.
+  await photoButton(page, "test.png").click();
+  await expect(page.getByRole("heading", { name: "Editing test.png in Pictoe" })).toBeVisible();
+  await page.getByRole("button", { name: "Presets", exact: true }).click();
+  await page.getByRole("button", { name: "Apply to other photos…" }).click();
+  await page.getByRole("button", { name: "Undo batch" }).click();
+  await expect(page.getByText("Put back 1 photo.")).toBeVisible();
 });

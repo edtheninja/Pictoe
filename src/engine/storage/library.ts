@@ -117,12 +117,44 @@ const isQuota = (error: unknown) =>
   error !== null &&
   (error as { name?: string }).name === "QuotaExceededError";
 
+export const originalKey = (id: string) => `original:${id}`;
+
+/** Photos already known to need no copy, so that autosave doesn't read the record every time. */
+const settled = new WeakMap<Kv, Set<string>>();
+
+/**
+ * Before a save made by another version of Pictoe is first rewritten, keeps its edit data as it
+ * was (PRD R03). The picture itself isn't copied: rewriting doesn't change it.
+ */
+async function keepOriginal(kv: Kv, id: string): Promise<void> {
+  const done = settled.get(kv) ?? new Set<string>();
+  settled.set(kv, done);
+  if (done.has(id)) return;
+  const stored = await kv.get(photoKey(id));
+  if (
+    isRecord(stored) &&
+    (stored["schemaVersion"] !== SESSION_SCHEMA_VERSION || stored["maskSpace"] !== "source") &&
+    (await kv.get(originalKey(id))) === undefined
+  ) {
+    const { imageBlob: _blob, imageBytes: _bytes, ...rest } = stored;
+    await kv.put(originalKey(id), rest);
+  }
+  done.add(id);
+}
+
 /**
  * Writes a photo's record. Some browsers won't store a Blob in IndexedDB in some modes (WebKit in
  * private browsing, for one) but will store the same bytes, so a failed write is tried again with
  * the bytes before it is called a failure.
  */
 export async function writeRecord(kv: Kv, record: LibraryRecord): Promise<SaveResult> {
+  // Without a copy of the old save, it isn't overwritten.
+  try {
+    await keepOriginal(kv, record.id);
+  } catch (error) {
+    console.warn("[pictoe] could not keep a copy of the old save:", error);
+    return { ok: false, reason: isQuota(error) ? "quota" : "failed" };
+  }
   const stamped = { ...record, maskSpace: "source", schemaVersion: SESSION_SCHEMA_VERSION };
   try {
     await kv.put(photoKey(record.id), stamped);
@@ -154,6 +186,8 @@ export async function removePhoto(kv: Kv, id: string): Promise<void> {
   await kv.delete(photoKey(id));
   await kv.delete(thumbKey(id));
   await kv.delete(versionsKey(id));
+  await kv.delete(originalKey(id));
+  settled.get(kv)?.delete(id);
   const meta = await readMeta(kv);
   if (meta) {
     const order = meta.order.filter((other) => other !== id);
@@ -339,7 +373,7 @@ export async function removeStored(
   activeId: string | null,
 ): Promise<SaveResult> {
   await Promise.allSettled(
-    [photoKey(id), thumbKey(id), versionsKey(id)].map((key) => kv.delete(key)),
+    [photoKey(id), thumbKey(id), versionsKey(id), originalKey(id)].map((key) => kv.delete(key)),
   );
   return saveIndex(
     kv,
@@ -412,8 +446,10 @@ export async function clearAll(kv: Kv): Promise<void> {
       key === LEGACY_KEY ||
       key.startsWith("photo:") ||
       key.startsWith("thumb:") ||
-      key.startsWith("versions:"),
+      key.startsWith("versions:") ||
+      key.startsWith("original:"),
   );
+  settled.delete(kv);
   await Promise.allSettled(ours.map((key) => kv.delete(key)));
 }
 
