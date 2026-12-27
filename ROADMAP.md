@@ -384,6 +384,12 @@ since unless told to overwrite. The batch undo lasts until the page is reloaded.
 The batch dialog lists the expected file names before a run and can retry only the failed photos,
 keeping the finished ones. Width and height in names are filled in as each photo is opened.
 
+### Metadata choices (PRD R16)
+
+Export shows the output size and sRGB conversion, writes no camera data unless asked, and keeps
+location off unless also asked. HEIC and TIFF camera data is carried into the converted copy.
+Not tried with a real iPhone HEIC file.
+
 ### Named versions (PRD R10), first part
 
 Save, compare in place (same zoom), restore as one undo step, delete; up to 20 per photo, kept in

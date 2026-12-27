@@ -1,4 +1,5 @@
 import type { SourceImage } from "@/types/editor";
+import { carryPhotoInfo } from "./carryPhotoInfo";
 import { convertHeicToJpeg, HeicError } from "./heic";
 import { checkImageSize, isHeic, readImageSize } from "./limits";
 import { convertTiffToPng, looksLikeTiff, TiffError } from "./tiff";
@@ -40,6 +41,7 @@ export async function loadImageFile(original: File): Promise<SourceImage> {
   // A TIFF can't be drawn by a browser, so it becomes a lossless PNG first (its size is checked
   // before it is decoded). From here on the photo is that PNG.
   let file = original;
+  let convertedFrom: "heic" | "tiff" | null = null;
   const start = new Uint8Array(await original.slice(0, 262144).arrayBuffer());
   if (isHeic(start)) {
     // Checked before decoding, like every other format.
@@ -50,6 +52,7 @@ export async function loadImageFile(original: File): Promise<SourceImage> {
     }
     try {
       file = await convertHeicToJpeg(original);
+      convertedFrom = "heic";
     } catch (error) {
       throw new ImageLoadError(
         error instanceof HeicError ? error.message : "Pictoe couldn't convert this HEIC photo.",
@@ -58,6 +61,7 @@ export async function loadImageFile(original: File): Promise<SourceImage> {
   } else if (looksLikeTiff(start)) {
     try {
       file = await convertTiffToPng(original);
+      convertedFrom = "tiff";
     } catch (error) {
       throw new ImageLoadError(
         error instanceof TiffError
@@ -97,6 +101,12 @@ export async function loadImageFile(original: File): Promise<SourceImage> {
     // Unrecognised headers fall through to here, so the real size is checked once more.
     const decoded = checkImageSize(element.naturalWidth, element.naturalHeight);
     if (!decoded.ok) throw new ImageLoadError(decoded.message);
+    if (convertedFrom) {
+      file = await carryPhotoInfo(original, file, convertedFrom, {
+        width: element.naturalWidth,
+        height: element.naturalHeight,
+      });
+    }
     return {
       element,
       width: element.naturalWidth,
