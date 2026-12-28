@@ -84,3 +84,18 @@ test("versions framed differently are shown whole, side by side, with a warning"
   await undo.click(); // the only step to undo is the rotation
   await expect(undo).toBeDisabled();
 });
+
+test("a version can be renamed, and the new name survives a reload", async ({ page }) => {
+  await openTestPhoto(page);
+  const versions = page.getByRole("button", { name: "Versions" });
+  await versions.click();
+  await page.getByRole("button", { name: "Save version" }).click();
+  await page.getByRole("button", { name: "Rename Version 1" }).click();
+  const field = page.getByRole("textbox", { name: "New name for Version 1" });
+  await field.fill("Warm");
+  await field.press("Enter");
+  await expect(page.getByText("Warm", { exact: true })).toBeVisible();
+  await page.reload();
+  await versions.click();
+  await expect(page.getByText("Warm", { exact: true })).toBeVisible();
+});

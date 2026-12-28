@@ -412,4 +412,4 @@ with Apply and Cancel. Previews never enter history.
 
 Save, compare in place (same zoom), restore as one undo step, delete; up to 20 per photo, kept in
 this browser under their own key. Versions framed differently also open side by side, each fitted whole, with a warning.
-Not yet: renaming, cloud sync.
+Versions can be renamed. Not yet: cloud sync.

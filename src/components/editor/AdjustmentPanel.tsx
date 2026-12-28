@@ -27,7 +27,7 @@ const TITLES: Record<string, string> = {
 
 /** Contextual panel — only visible while a tool is active. */
 export function AdjustmentPanel() {
-  const { state, resetAll, isEdited } = useEditor();
+  const { state, resetAll, isEdited, switching } = useEditor();
   const tool = state.activeTool;
   if (!tool) return null;
 
@@ -54,7 +54,12 @@ export function AdjustmentPanel() {
         </div>
       </header>
 
-      <div className="max-h-[32vh] overflow-y-auto lg:max-h-none lg:flex-1">
+      {/* While another photo loads, the old one is still shown: nothing here should change it. */}
+      <div
+        inert={switching}
+        aria-busy={switching}
+        className="max-h-[32vh] overflow-y-auto aria-busy:opacity-60 lg:max-h-none lg:flex-1"
+      >
         {tool === "adjust" && <QuickActions layerId={null} />}
         {tool === "adjust" && <HistogramPanel />}
         {tool === "adjust" && <AdjustmentGroup group="light" />}

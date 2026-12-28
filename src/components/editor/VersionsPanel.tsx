@@ -12,6 +12,7 @@ export function VersionsPanel() {
   const photoId = photos.find((p) => p.active)?.id;
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
+  const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
   const [list, setList] = useState<Version[]>([]);
   const [problem, setProblem] = useState<string | null>(null);
   const [beside, setBeside] = useState<Version | null>(null);
@@ -47,6 +48,13 @@ export function VersionsPanel() {
       maskLayers: state.maskLayers,
     };
     if (await store([...list, version])) setName("");
+  };
+
+  const rename = async () => {
+    if (!renaming) return;
+    const next = renaming.name.trim();
+    if (next) await store(list.map((v) => (v.id === renaming.id ? { ...v, name: next } : v)));
+    setRenaming(null);
   };
 
   const action = "rounded-md border border-border px-2 py-1 text-[12px]";
@@ -93,7 +101,27 @@ export function VersionsPanel() {
             <ul className="max-h-64 space-y-2 overflow-y-auto">
               {list.map((v) => (
                 <li key={v.id} className="space-y-1">
-                  <p className="truncate text-[13px] font-medium">{v.name}</p>
+                  {renaming?.id === v.id ? (
+                    <input
+                      autoFocus
+                      aria-label={`New name for ${v.name}`}
+                      value={renaming.name}
+                      maxLength={40}
+                      onChange={(e) => setRenaming({ id: v.id, name: e.target.value })}
+                      onBlur={() => void rename()}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") void rename();
+                        // Escape gives up on the new name, without closing the panel.
+                        if (e.key === "Escape") {
+                          e.stopPropagation();
+                          setRenaming(null);
+                        }
+                      }}
+                      className="w-full rounded-md border border-border bg-transparent px-2 text-[13px]"
+                    />
+                  ) : (
+                    <p className="truncate text-[13px] font-medium">{v.name}</p>
+                  )}
                   <div className="flex flex-wrap gap-1.5">
                     <button
                       type="button"
@@ -124,6 +152,14 @@ export function VersionsPanel() {
                       }}
                     >
                       Restore
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Rename ${v.name}`}
+                      className={action}
+                      onClick={() => setRenaming({ id: v.id, name: v.name })}
+                    >
+                      Rename
                     </button>
                     <button
                       type="button"

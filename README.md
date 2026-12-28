@@ -134,6 +134,13 @@ src/
 
 ---
 
+## Hosting
+
+The build targets Cloudflare Workers. In the Cloudflare dashboard, connect this repository under
+Workers & Pages, name it `edtheninja-pictoe`, use `bun run build` as the build command and
+`npx wrangler deploy` as the deploy command. Photos saved on one address don't appear on another,
+because browser storage belongs to the address. The Rust backend is not part of this deployment.
+
 ## Known limitations
 
 Being upfront about what isn't finished:
