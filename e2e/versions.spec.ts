@@ -50,3 +50,37 @@ test("a saved version survives a reload, can be compared, and restores as one st
   await page.getByRole("button", { name: "Undo", exact: true }).click();
   await expect(exposure).toHaveAttribute("aria-valuenow", "-100");
 });
+
+test("versions framed differently are shown whole, side by side, with a warning", async ({
+  page,
+}) => {
+  await openTestPhoto(page);
+  const versions = page.getByRole("button", { name: "Versions" });
+  const undo = page.getByRole("button", { name: "Undo", exact: true });
+  await versions.click();
+  await page.getByRole("button", { name: "Save version" }).click();
+  await expect(page.getByText("Version 1", { exact: true })).toBeVisible();
+  // Framed the same, so there is nothing to put side by side.
+  await expect(page.getByRole("button", { name: "Side by side" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+
+  await page.getByRole("button", { name: "Crop" }).click();
+  await page
+    .getByRole("button", { name: /rotate/i })
+    .first()
+    .click();
+  await versions.click();
+  await page.getByRole("button", { name: "Side by side" }).click();
+
+  await expect(page.getByText("These are framed differently", { exact: false })).toBeVisible();
+  const shape = (name: string) =>
+    page
+      .getByRole("img", { name, exact: true })
+      .evaluate((c: HTMLCanvasElement) => c.width > c.height);
+  await expect
+    .poll(async () => (await shape("Current edit")) !== (await shape("Version 1")))
+    .toBe(true);
+  await page.keyboard.press("Escape");
+  await undo.click(); // the only step to undo is the rotation
+  await expect(undo).toBeDisabled();
+});
