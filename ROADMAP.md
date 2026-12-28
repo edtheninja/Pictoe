@@ -403,6 +403,11 @@ copy fails, nothing is overwritten. There is no screen for restoring such a copy
 A save shows its step and elapsed time (no percentage: drawing and encoding report none) and can be
 cancelled. Gradient handles are buttons moved with the arrow keys.
 
+### Preset previews (PRD R07)
+
+Hover or keyboard focus previews a preset and a click applies it. On a touch screen a tap previews,
+with Apply and Cancel. Previews never enter history.
+
 ### Named versions (PRD R10), first part
 
 Save, compare in place (same zoom), restore as one undo step, delete; up to 20 per photo, kept in

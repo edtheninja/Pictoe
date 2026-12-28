@@ -18,7 +18,8 @@ import {
   serializePresets,
 } from "@/engine/storage/presetFile";
 import { BUILTIN_PRESETS } from "./builtinPresets";
-import { presetEdit, presetFromEdit } from "./presetLook";
+import { presetFromEdit } from "./presetLook";
+import { usePresetPreview } from "./usePresetPreview";
 import { PresetThumbnail } from "./PresetThumbnail";
 import { useThumbnailBase } from "./useThumbnailBase";
 import {
@@ -43,7 +44,7 @@ const TILE_ROW =
 const TILE = "flex w-[76px] shrink-0 flex-col gap-1 lg:w-auto";
 
 export function PresetsPanel() {
-  const { state, isEdited, applyEdit, copiedLook, copyEdits, pasteEdits, photos } = useEditor();
+  const { state, isEdited, copiedLook, copyEdits, pasteEdits, photos } = useEditor();
   const [userPresets, setUserPresets] = useState<StoredPreset[]>([]);
   const [naming, setNaming] = useState(false);
   const [name, setName] = useState("");
@@ -58,9 +59,7 @@ export function PresetsPanel() {
     listPresets().then(setUserPresets);
   }, []);
 
-  const apply = (preset: Pick<StoredPreset, "adjustments" | "curves">) => {
-    applyEdit(presetEdit(preset));
-  };
+  const preview = usePresetPreview();
 
   const saveCurrent = async () => {
     const trimmed = name.trim();
@@ -126,6 +125,30 @@ export function PresetsPanel() {
 
   return (
     <div className="flex flex-col gap-md">
+      {preview.pending && (
+        <div
+          role="status"
+          className="flex items-center gap-sm rounded-md border border-accent p-sm text-[12px]"
+        >
+          <span className="min-w-0 flex-1 truncate">Previewing {preview.pending.name}</span>
+          <button
+            type="button"
+            aria-label="Apply preset"
+            onClick={preview.confirm}
+            className="rounded-md border border-accent px-sm py-1"
+          >
+            Apply
+          </button>
+          <button
+            type="button"
+            aria-label="Cancel preview"
+            onClick={preview.cancel}
+            className="rounded-md border border-border px-sm py-1"
+          >
+            Cancel
+          </button>
+        </div>
+      )}
       <div>
         <p className="mb-xs text-[11px] uppercase tracking-[0.12em] text-text-muted">Copy edits</p>
         <div className="flex gap-xs">
@@ -185,7 +208,7 @@ export function PresetsPanel() {
             <button
               key={p.id}
               type="button"
-              onClick={() => apply(p)}
+              {...preview.handlers(p)}
               className={`group ${TILE} text-left text-[12px] text-text-secondary transition-colors duration-150 hover:text-accent`}
             >
               <span className="block aspect-[4/3] w-full overflow-hidden rounded-md border border-border transition-colors duration-150 group-hover:border-accent">
@@ -207,7 +230,7 @@ export function PresetsPanel() {
             <div key={p.id} className={`group relative ${TILE} text-[12px]`}>
               <button
                 type="button"
-                onClick={() => apply(p)}
+                {...preview.handlers(p)}
                 title={p.curves ? "Includes tone curves" : undefined}
                 className="flex flex-col gap-1 text-left text-text-secondary transition-colors duration-150 hover:text-accent"
               >
