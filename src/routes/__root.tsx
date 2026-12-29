@@ -73,6 +73,8 @@ function ErrorComponent({ error, reset }: { error: Error; reset: () => void }) {
   );
 }
 
+const SITE = "https://pictoe.edtheking786.workers.dev";
+
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
   head: () => ({
     meta: [
@@ -92,6 +94,13 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
           "A photo editor that runs in your browser, with professional controls you reveal as you need them.",
       },
       { property: "og:type", content: "website" },
+      // Link previews need whole addresses, so these name the live site.
+      { property: "og:url", content: `${SITE}/` },
+      { property: "og:image", content: `${SITE}/og.png` },
+      { property: "og:image:width", content: "1200" },
+      { property: "og:image:height", content: "630" },
+      { property: "og:image:alt", content: "Pictoe: your image, your intent, your control" },
+      { name: "twitter:card", content: "summary_large_image" },
     ],
     links: [
       {

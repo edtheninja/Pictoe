@@ -2,6 +2,8 @@
 
 **Your image. Your intent. Your control.**
 
+**Try it:** <https://pictoe.edtheking786.workers.dev>
+
 Pictoe is a canvas-first image editor that gives you professional control without making you learn a professional tool first. Beginners can improve a photo in seconds. Experienced editors can reach precise, local, non-destructive controls in the same workspace.
 
 The idea behind it is **progressive power**: complexity is revealed when you need it, never removed. The image stays the centre of attention, and the interface stays quiet.
@@ -137,7 +139,7 @@ src/
 ## Hosting
 
 The build targets Cloudflare Workers. In the Cloudflare dashboard, connect this repository under
-Workers & Pages, name it `edtheninja-pictoe`, use `bun run build` as the build command and
+Workers & Pages, name it `pictoe`, use `bun run build` as the build command and
 `npx wrangler deploy` as the deploy command. Photos saved on one address don't appear on another,
 because browser storage belongs to the address. The Rust backend is not part of this deployment.
 
