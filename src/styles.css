@@ -216,3 +216,55 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Opening screen. The words are drawn by CSS so they are never read out or found twice, clicks
+   pass straight through, and it leaves on its own even if no script runs. */
+.splash {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  background: #0c0d0f;
+  pointer-events: none;
+  animation: splash-leave 0.4s ease 1.2s forwards;
+}
+.splash::before {
+  content: "";
+  width: 96px;
+  height: 96px;
+  background: url("/icon.svg") center / contain no-repeat;
+  animation: splash-arrive 0.6s ease both;
+}
+.splash::after {
+  content: "Pictoe";
+  color: #f4f4f5;
+  font-size: 32px;
+  font-weight: 700;
+  animation: splash-arrive 0.6s ease 0.15s both;
+}
+@keyframes splash-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+@keyframes splash-leave {
+  to {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .splash {
+    animation-delay: 0.6s;
+    animation-duration: 0.01s;
+  }
+  .splash::before,
+  .splash::after {
+    animation: none;
+  }
+}

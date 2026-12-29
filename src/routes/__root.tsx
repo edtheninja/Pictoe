@@ -126,6 +126,8 @@ function RootShell({ children }: { children: ReactNode }) {
         <HeadContent />
       </head>
       <body>
+        {/* Shown while the app starts; CSS alone takes it away (styles.css). */}
+        <div className="splash" aria-hidden="true" />
         {children}
         <Scripts />
       </body>
