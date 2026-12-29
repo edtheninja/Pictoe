@@ -6,7 +6,14 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 
 /** Files the worker must not keep: itself, and server configuration that isn't part of the app. */
-const LEFT_OUT = new Set(["/sw.js", "/_headers", "/_redirects", "/robots.txt"]);
+const LEFT_OUT = new Set([
+  "/sw.js",
+  "/_headers",
+  "/_redirects",
+  "/robots.txt",
+  // A test page, not part of the app.
+  "/select-trial.html",
+]);
 
 const short = (bytes) => createHash("sha256").update(bytes).digest("hex").slice(0, 12);
 

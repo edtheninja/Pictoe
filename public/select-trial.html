@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Pictoe trial: tap to select</title>
+<style>
+:root{color-scheme:light dark}
+body{font-family:system-ui,sans-serif;max-width:720px;margin:0 auto;padding:16px}
+canvas{max-width:100%;height:auto;touch-action:manipulation;cursor:crosshair}
+button,input{font:inherit;margin:4px 8px 4px 0}
+</style>
+</head>
+<body>
+<h1>Tap to select (trial)</h1>
+<p>Choose a photo, then tap the thing you want. Your photo stays on this device. The page downloads the model (about 30 MB) from Hugging Face and the library from jsDelivr.</p>
+<input id="file" type="file" accept="image/*" aria-label="Photo" disabled>
+<label><input id="remove" type="checkbox"> Tap removes</label>
+<button id="clear" type="button">Clear</button>
+<p id="status" role="status">Starting…</p>
+<canvas id="view" width="0" height="0"></canvas>
+<script type="module">
+const CDN = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.3.0";
+const MODEL = "https://huggingface.co/litert-community/MediaPipe-InteractiveSegmenter-MagicTouch/resolve/main/interactive_segmentation.task";
+const $ = (id) => document.getElementById(id);
+const view = $("view"), ctx = view.getContext("2d", { willReadFrequently: true });
+const photo = document.createElement("canvas");
+let segmenter, strokes = [];
+const say = (text) => ($("status").textContent = text);
+const secs = (from) => ((performance.now() - from) / 1000).toFixed(1) + " s";
+
+async function download(url) {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error("Model download failed: " + response.status);
+  const reader = response.body.getReader(), parts = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    parts.push(value);
+    size += value.length;
+    say("Downloading model: " + (size / 1e6).toFixed(1) + " MB");
+  }
+  return new Uint8Array(await new Blob(parts).arrayBuffer());
+}
+
+try {
+  const start = performance.now();
+  const { FilesetResolver, InteractiveSegmenter } = await import(CDN + "/vision_bundle.mjs");
+  const files = await FilesetResolver.forVisionTasks(CDN + "/wasm");
+  const model = await download(MODEL);
+  segmenter = await InteractiveSegmenter.createFromOptions(files, {
+    baseOptions: { modelAssetBuffer: model, delegate: "CPU" },
+  });
+  $("file").disabled = false;
+  say("Ready after " + secs(start) + ". Choose a photo.");
+} catch (error) {
+  say("Couldn't start: " + error.message);
+}
+
+$("file").onchange = async () => {
+  const file = $("file").files[0];
+  if (!file) return;
+  try {
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, 1024 / Math.max(bitmap.width, bitmap.height));
+    photo.width = view.width = Math.round(bitmap.width * scale);
+    photo.height = view.height = Math.round(bitmap.height * scale);
+    photo.getContext("2d").drawImage(bitmap, 0, 0, photo.width, photo.height);
+    clear();
+    const start = performance.now();
+    segmenter.setImage(photo);
+    say("Photo read in " + secs(start) + ". Tap the subject.");
+  } catch (error) {
+    say("Couldn't open that photo: " + error.message);
+  }
+};
+
+function clear() {
+  strokes = [];
+  ctx.drawImage(photo, 0, 0);
+}
+$("clear").onclick = clear;
+
+view.onclick = (event) => {
+  const box = view.getBoundingClientRect();
+  const point = { x: (event.clientX - box.left) / box.width, y: (event.clientY - box.top) / box.height };
+  // 1 adds to the selection, 2 takes away.
+  strokes.push({ brushMode: $("remove").checked ? 2 : 1, point: [point], isCompleted: true });
+  try {
+    const start = performance.now();
+    const mask = segmenter.segment(strokes);
+    const confidence = mask.getAsFloat32Array();
+    ctx.drawImage(photo, 0, 0);
+    const image = ctx.getImageData(0, 0, view.width, view.height);
+    let chosen = 0;
+    for (let p = 0; p < confidence.length; p++) {
+      const amount = 0.55 * confidence[p], i = p * 4;
+      image.data[i] += (255 - image.data[i]) * amount;
+      image.data[i + 1] *= 1 - amount;
+      image.data[i + 2] *= 1 - amount;
+      chosen += confidence[p] > 0.5;
+    }
+    mask.close();
+    ctx.putImageData(image, 0, 0);
+    say("Selected " + Math.round((100 * chosen) / confidence.length) + "% of the photo in " + secs(start) + ".");
+  } catch (error) {
+    say("Selection failed: " + error.message);
+  }
+};
+</script>
+</body>
+</html>
