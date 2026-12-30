@@ -2,6 +2,7 @@ import type { SourceImage } from "@/types/editor";
 import { carryPhotoInfo } from "./carryPhotoInfo";
 import { convertHeicToJpeg, HeicError } from "./heic";
 import { checkImageSize, isHeic, readImageSize } from "./limits";
+import { convertRawToJpeg, RAW_EXTENSIONS, RawError } from "./raw";
 import { convertTiffToPng, looksLikeTiff, TiffError } from "./tiff";
 
 export const ACCEPTED_TYPES = [
@@ -16,7 +17,7 @@ export const ACCEPTED_TYPES = [
 ];
 
 /** For file pickers. Extensions are listed too, for systems that give these files no type. */
-export const ACCEPT_ATTRIBUTE = `${ACCEPTED_TYPES.join(",")},.tif,.tiff,.heic,.heif`;
+export const ACCEPT_ATTRIBUTE = `${ACCEPTED_TYPES.join(",")},.tif,.tiff,.heic,.heif,.dng,.cr2,.nef,.arw`;
 
 /**
  * Whether a file is one Pictoe can open, by what the browser says it is. Some systems give a TIFF
@@ -25,6 +26,8 @@ export const ACCEPT_ATTRIBUTE = `${ACCEPTED_TYPES.join(",")},.tif,.tiff,.heic,.h
 export function isAcceptedFile(file: Pick<File, "type" | "name">): boolean {
   return (
     ACCEPTED_TYPES.includes(file.type) ||
+    // RAW types differ between systems, so the name decides.
+    RAW_EXTENSIONS.test(file.name) ||
     (file.type === "" && /\.(tiff?|hei[cf])$/i.test(file.name))
   );
 }
@@ -34,16 +37,26 @@ export class ImageLoadError extends Error {}
 export async function loadImageFile(original: File): Promise<SourceImage> {
   if (!isAcceptedFile(original)) {
     throw new ImageLoadError(
-      "Pictoe supports JPG, PNG, WebP, AVIF, TIFF and HEIC (in Safari) images right now. Try another file.",
+      "Pictoe supports JPG, PNG, WebP, AVIF, TIFF, HEIC (in Safari) and RAW previews right now. Try another file.",
     );
   }
 
   // A TIFF can't be drawn by a browser, so it becomes a lossless PNG first (its size is checked
   // before it is decoded). From here on the photo is that PNG.
   let file = original;
-  let convertedFrom: "heic" | "tiff" | null = null;
+  let convertedFrom: "heic" | "raw" | "tiff" | null = null;
   const start = new Uint8Array(await original.slice(0, 262144).arrayBuffer());
-  if (isHeic(start)) {
+  if (RAW_EXTENSIONS.test(original.name)) {
+    // Asked first: most RAW files are TIFF-shaped and would otherwise be read as a TIFF.
+    try {
+      file = await convertRawToJpeg(original);
+      convertedFrom = "raw";
+    } catch (error) {
+      throw new ImageLoadError(
+        error instanceof RawError ? error.message : "Pictoe couldn't open this RAW file.",
+      );
+    }
+  } else if (isHeic(start)) {
     // Checked before decoding, like every other format.
     const size = readImageSize(start);
     if (size) {

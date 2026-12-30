@@ -36,7 +36,7 @@ describe("planBatch", () => {
       "mystery",
     ]);
     expect(
-      plan.skipped.every((s) => s.reason === "Not a JPG, PNG, WebP, AVIF or TIFF photo."),
+      plan.skipped.every((s) => s.reason === "Not a JPG, PNG, WebP, AVIF, TIFF or RAW photo."),
     ).toBe(true);
   });
 

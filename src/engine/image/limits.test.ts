@@ -183,7 +183,7 @@ describe("loadImageFile", () => {
   it("still rejects unsupported file types first", async () => {
     const gif = new File([new Uint8Array([71, 73, 70])], "a.gif", { type: "image/gif" });
     await expect(loadImageFile(gif)).rejects.toThrow(
-      /supports JPG, PNG, WebP, AVIF, TIFF and HEIC/,
+      /supports JPG, PNG, WebP, AVIF, TIFF, HEIC \(in Safari\) and RAW/,
     );
   });
 });

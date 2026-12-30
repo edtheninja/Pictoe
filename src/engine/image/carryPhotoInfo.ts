@@ -1,5 +1,5 @@
 /**
- * HEIC and TIFF photos are converted when opened, and the new picture would lose the camera's
+ * HEIC, RAW and TIFF photos are converted when opened, and the new picture would lose the camera's
  * information. This copies it across, so Export can offer "Keep photo info" for them too. Export
  * still writes none unless asked.
  */
@@ -87,12 +87,12 @@ export function heifExifTiff(b: Uint8Array): Uint8Array | null {
 export async function carryPhotoInfo(
   original: Blob,
   converted: File,
-  kind: "heic" | "tiff",
+  kind: "heic" | "raw" | "tiff",
   size: { width: number; height: number },
 ): Promise<File> {
   try {
     const bytes = new Uint8Array(await original.arrayBuffer());
-    const tiff = kind === "tiff" ? bytes : heifExifTiff(bytes);
+    const tiff = kind === "heic" ? heifExifTiff(bytes) : bytes;
     const info = tiff && parsePhotoInfo(tiff);
     if (!info) return converted;
     // The stored copy keeps the location, like a JPEG as it arrives; Export asks before writing it.

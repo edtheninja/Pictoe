@@ -50,7 +50,7 @@ export function ImportScreen() {
               Choose a photo from your device or drop one into Pictoe to begin editing.
             </p>
             <p className="mt-3 text-xs tracking-[0.12em] text-text-muted">
-              JPG · PNG · WebP · AVIF · TIFF · HEIC (Safari)
+              JPG · PNG · WebP · AVIF · TIFF · HEIC (Safari) · RAW preview
             </p>
           </div>
         </div>

@@ -151,7 +151,7 @@ test("other file types are still refused, and the message lists TIFF", async ({ 
   await open(page, { name: "a.gif", mimeType: "image/gif", buffer: Buffer.from("GIF89a") });
   await expect(
     page.getByText(
-      "Pictoe supports JPG, PNG, WebP, AVIF, TIFF and HEIC (in Safari) images right now.",
+      "Pictoe supports JPG, PNG, WebP, AVIF, TIFF, HEIC (in Safari) and RAW previews right now.",
     ),
   ).toBeVisible();
 });
