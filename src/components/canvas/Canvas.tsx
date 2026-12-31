@@ -95,6 +95,8 @@ export function Canvas() {
         adjustments: showOriginal ? { ...DEFAULT_ADJUSTMENTS } : shown,
         healStrokes: showOriginal ? [] : edit.healStrokes,
         curves: showOriginal ? identityCurves() : edit.curves,
+        // Text is placed on the cropped frame, so it is hidden while the whole photo shows.
+        overlays: showOriginal || isCropping ? [] : edit.overlays,
         crop: isCropping ? { ...DEFAULT_CROP } : edit.crop,
         // The crop box is set on the uncorrected frame, so show that while cropping.
         ...(isCropping ? { perspectiveV: 0, perspectiveH: 0 } : {}),

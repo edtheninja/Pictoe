@@ -1,6 +1,7 @@
 # Layers, text and blend modes: design
 
-Status: **proposed, waiting for decisions (section 2).** Nothing is built.
+Status: **decisions accepted as recommended (31 Dec 2026). Slice 1 built:** model and renderer,
+no interface yet.
 
 ## 1. What exists today (checked against the code)
 

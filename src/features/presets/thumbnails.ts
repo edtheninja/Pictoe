@@ -30,6 +30,7 @@ export function thumbnailEdit(edit: EditState, preset: PresetLike): EditState {
     ...edit,
     ...presetEdit(preset),
     healStrokes: [],
+    overlays: [],
   } as EditState;
 }
 

@@ -73,7 +73,9 @@ test.describe("copy and paste edits", () => {
     await copyButton(page).click();
 
     await openAnotherPhoto(page);
-    const untouched = await greenOfBackground(page);
+    // Wait for the new photo to be drawn: read too early, the pixel is still empty.
+    await expect.poll(() => greenOfBackground(page)).toBeGreaterThan(0);
+    const untouched = await settledGreen(page);
     await tool(page, "Presets");
     await pasteButton(page).click();
     await expect.poll(() => greenOfBackground(page)).toBeLessThan(untouched - 8);

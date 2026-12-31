@@ -1,3 +1,4 @@
+import { drawOverlays } from "./overlays";
 import type { EditState, MaskLayer, Adjustments, CurvesState } from "@/types/editor";
 import type { MaskShape, MaskStroke, RasterMask } from "@/types/editor";
 import {
@@ -537,6 +538,9 @@ function renderPipeline(
       ctx.putImageData(pixels, 0, 0);
     });
   }
+
+  // Last, so effects and perspective leave the lettering alone.
+  if (edit.overlays?.length) timed("text layers", () => drawOverlays(ctx, w, h, edit.overlays));
 
   return { width: w, height: h };
 }

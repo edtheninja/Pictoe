@@ -115,6 +115,42 @@ export type CurvePoint = { x: number; y: number };
 export type CurvesState = { rgb: CurvePoint[]; luma: CurvePoint[] };
 export type CurveChannel = keyof CurvesState;
 
+export type OverlayBlend = "normal" | "multiply" | "screen" | "overlay" | "soft-light";
+export type OverlayFont = "sans" | "serif" | "mono";
+export type OverlayAlign = "left" | "center" | "right";
+
+export const OVERLAY_BLENDS: readonly OverlayBlend[] = [
+  "normal",
+  "multiply",
+  "screen",
+  "overlay",
+  "soft-light",
+];
+export const MAX_OVERLAYS = 10;
+export const MAX_OVERLAY_TEXT = 200;
+
+/** Text placed on the finished picture. See docs/layers-design.md. */
+export type TextOverlay = {
+  id: string;
+  kind: "text";
+  /** Centre of the block, 0 to 1 of the finished (cropped) frame. */
+  x: number;
+  y: number;
+  angle: number; // degrees clockwise
+  opacity: number; // 0 to 100
+  blend: OverlayBlend;
+  /** Only stored when false. */
+  visible?: boolean;
+  text: string;
+  font: OverlayFont;
+  /** Font size as a fraction of the frame's shorter side. */
+  size: number;
+  color: string; // #rrggbb
+  bold: boolean;
+  align: OverlayAlign;
+  shadow: boolean;
+};
+
 export type EditState = {
   adjustments: Adjustments;
   crop: CropRect; // normalized 0..1 relative to the (rotated) source
@@ -125,6 +161,7 @@ export type EditState = {
   perspectiveH: number;
   healStrokes: HealStroke[];
   curves: CurvesState;
+  overlays: TextOverlay[];
 };
 
 export type Viewport = { zoom: number; panX: number; panY: number };
@@ -241,6 +278,7 @@ export const DEFAULT_EDIT_STATE: EditState = {
   perspectiveH: 0,
   healStrokes: [],
   curves: identityCurves(),
+  overlays: [],
 };
 
 export type AdjustmentDef = {

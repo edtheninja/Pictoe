@@ -144,6 +144,18 @@ test.describe("putting photos in a different order", () => {
     expect(await order(page)).toEqual(["red.png", "green.png", "blue.png"]);
   });
 
+  test("a press lands on the photo's tile, not on the picture inside it", async ({ page }) => {
+    // The placeholder is replaced when the picture arrives. A browser drops the click if the
+    // element that was pressed has gone, so the tile itself has to be what gets pressed.
+    await openPhotos(page, await threePhotos(page));
+    await expect.poll(() => order(page)).toEqual(["red.png", "green.png", "blue.png"]);
+    const hit = await photoButton(page, "green.png").evaluate((tile) => {
+      const box = tile.getBoundingClientRect();
+      return document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === tile;
+    });
+    expect(hit).toBe(true);
+  });
+
   test("Escape in the middle of a drag puts everything back", async ({ page }) => {
     await openPhotos(page, await threePhotos(page));
     const blue = (await photoButton(page, "blue.png").boundingBox())!;

@@ -3,6 +3,10 @@ import {
   DEFAULT_ADJUSTMENTS,
   DEFAULT_CROP,
   DEFAULT_EDIT_STATE,
+  MAX_OVERLAYS,
+  MAX_OVERLAY_TEXT,
+  OVERLAY_BLENDS,
+  type TextOverlay,
   DEFAULT_LOCAL_ADJUSTMENTS,
   LOCAL_ADJUSTMENT_DEFS,
   type Adjustments,
@@ -39,10 +43,10 @@ import { normalizeCurves } from "@/engine/image/curves";
  * add the step here, with a fixture of the previous format in sessionSchema.test.ts.
  *
  * Versions: 0 = saves from before this field existed (the mask-space flag was the only marker),
- * 1 = adds `schemaVersion`. A save from a NEWER build is restored as far as this build understands
+ * 1 = adds `schemaVersion`, 2 = adds `edit.overlays` (text layers; absent means none). A save from a NEWER build is restored as far as this build understands
  * it; fields this build doesn't know are lost the next time autosave overwrites it.
  */
-export const SESSION_SCHEMA_VERSION = 1;
+export const SESSION_SCHEMA_VERSION = 2;
 
 export type NormalizedSession = {
   edit: EditState;
@@ -195,6 +199,38 @@ export function normalizeMaskLayers(raw: unknown, makeId: () => string): MaskLay
   return out;
 }
 
+export function normalizeOverlays(raw: unknown): TextOverlay[] {
+  if (!Array.isArray(raw)) return [];
+  const oneOf = <T extends string>(v: unknown, allowed: readonly T[], fallback: T) =>
+    allowed.includes(v as T) ? (v as T) : fallback;
+  return raw
+    .flatMap((item: unknown): TextOverlay[] => {
+      if (!isRecord(item) || item["kind"] !== "text") return [];
+      const { id, text, color } = item;
+      if (typeof id !== "string" || !id || typeof text !== "string") return [];
+      return [
+        {
+          id,
+          kind: "text",
+          x: num(item["x"], 0.5, 0, 1),
+          y: num(item["y"], 0.5, 0, 1),
+          angle: num(item["angle"], 0, -180, 180),
+          opacity: num(item["opacity"], 100, 0, 100),
+          blend: oneOf(item["blend"], OVERLAY_BLENDS, "normal"),
+          ...(item["visible"] === false ? { visible: false } : {}),
+          text: text.slice(0, MAX_OVERLAY_TEXT),
+          font: oneOf(item["font"], ["sans", "serif", "mono"], "sans"),
+          size: num(item["size"], 0.08, 0.01, 1),
+          color: typeof color === "string" && /^#[0-9a-f]{6}$/i.test(color) ? color : "#ffffff",
+          bold: item["bold"] === true,
+          align: oneOf(item["align"], ["left", "center", "right"], "center"),
+          shadow: item["shadow"] === true,
+        },
+      ];
+    })
+    .slice(0, MAX_OVERLAYS);
+}
+
 export function normalizeEdit(raw: unknown): EditState {
   const source = isRecord(raw) ? raw : {};
   const keystone = (value: unknown) =>
@@ -211,6 +247,7 @@ export function normalizeEdit(raw: unknown): EditState {
       : 0,
     healStrokes: normalizeHealStrokes(source["healStrokes"]),
     curves: normalizeCurves(source["curves"]),
+    overlays: normalizeOverlays(source["overlays"]),
   };
 }
 

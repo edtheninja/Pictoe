@@ -24,6 +24,7 @@ export function HistogramPanel() {
           adjustments: { ...DEFAULT_ADJUSTMENTS, ...candidate },
           curves: identityCurves(),
           healStrokes: [],
+          overlays: [],
         },
         canvas,
         256,

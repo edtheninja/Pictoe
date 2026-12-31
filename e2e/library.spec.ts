@@ -84,10 +84,13 @@ test.describe("photo storage", () => {
     await expect
       .poll(async () => (await database(page)).keys.filter((k) => k === "current").length)
       .toBe(0);
+    await expect.poll(async () => (await database(page)).keys).toContain("original:migrated");
     const { keys, meta } = await database(page);
     const photos = keys.filter((k) => k.startsWith("photo:"));
+    // The old edit data is kept once as it was, because this build saves a newer version of it.
     expect(keys.filter((k) => !k.startsWith("photo:") && !k.startsWith("thumb:"))).toEqual([
       "meta",
+      "original:migrated",
     ]);
     expect(photos).toHaveLength(1);
     expect(meta).toMatchObject({
@@ -101,7 +104,11 @@ test.describe("photo storage", () => {
     await expect(page.locator(IMAGE)).toBeVisible();
     await expect(slider(page, "Exposure")).toHaveAttribute("aria-valuenow", "40");
     // (A thumbnail is saved beside each photo too; filmstrip.spec.ts covers those.)
-    expect(withoutThumbnails((await database(page)).keys)).toEqual(["meta", photos[0]!]);
+    expect(withoutThumbnails((await database(page)).keys)).toEqual([
+      "meta",
+      "original:migrated",
+      photos[0]!,
+    ]);
   });
 
   test("a new photo and its edits are saved under its own id, and restored after a reload", async ({

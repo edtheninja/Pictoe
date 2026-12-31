@@ -342,5 +342,6 @@ test("the list of photos, the header with several photos, and the remove questio
 
   await closeButton(page).click();
   await expect(page.getByRole("alertdialog")).toBeVisible();
+  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));
   expect(await scan()).toEqual([]);
 });

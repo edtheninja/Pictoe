@@ -74,6 +74,25 @@ const currentSave = () => ({
         { x: 1, y: 1 },
       ],
     },
+    overlays: [
+      {
+        id: "text-a",
+        kind: "text" as const,
+        x: 0.9,
+        y: 0.9,
+        angle: -10,
+        opacity: 60,
+        blend: "screen" as const,
+        visible: false,
+        text: "Pictoe",
+        font: "mono" as const,
+        size: 0.05,
+        color: "#00ff88",
+        bold: false,
+        align: "right" as const,
+        shadow: true,
+      },
+    ],
   },
   maskLayers: [
     {

@@ -254,6 +254,7 @@ function reducer(state: State, action: Action): State {
           perspectiveH: 0,
           healStrokes: [],
           curves: identityCurves(),
+          overlays: [],
         },
         ...pushHistory(state, state.edit),
       };

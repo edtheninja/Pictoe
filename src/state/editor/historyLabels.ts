@@ -23,6 +23,10 @@ export const NO_CHANGE = "No change";
 
 /** What changed in the main edit between two moments. */
 export function summarizeEditChange(prev: EditState, next: EditState): string {
+  if (JSON.stringify(prev.overlays) !== JSON.stringify(next.overlays)) {
+    const change = (next.overlays?.length ?? 0) - (prev.overlays?.length ?? 0);
+    return change > 0 ? "Added text" : change < 0 ? "Deleted text" : "Edited text";
+  }
   if (prev.perspectiveV !== next.perspectiveV || prev.perspectiveH !== next.perspectiveH) {
     return "Perspective";
   }
