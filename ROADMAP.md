@@ -343,7 +343,7 @@ Port the heaviest pixel loops (sharpen, colour-band saturation, mask compositing
 - [x] Masks by brightness or colour range
 - [x] Noise reduction (brightness and colour)
 - [x] PRD R08/R09: quick actions for the whole photo or one area
-- [ ] Layers, text, blend modes. Design agreed (`docs/layers-design.md`). Slice 1 (text layer model, renderer and saving; save version 2) done 31 Dec 2026, no interface yet. Next: the Text tool.
+- [ ] Layers, text, blend modes. Design agreed (`docs/layers-design.md`). Slice 1 (text layer model, renderer and saving; save version 2) done 31 Dec 2026, no interface yet. Slice 2 (the Text tool: add, edit, drag, arrow keys, layer list) done 1 Jan 2027, not yet tried on a real phone. Next: the image layer, after a short storage note.
 
 ## 8. Explicitly out of scope
 

@@ -10,6 +10,7 @@ import {
   Sparkles,
   Spline,
   Stamp,
+  Type,
 } from "lucide-react";
 import type { ToolId } from "@/types/editor";
 import { useEditor } from "@/state/editor/EditorContext";
@@ -24,6 +25,7 @@ const TOOLS: { id: ToolId; label: string; icon: React.ComponentType<{ className?
   { id: "crop", label: "Crop", icon: Crop },
   { id: "mask", label: "Local", icon: Brush },
   { id: "heal", label: "Heal", icon: Stamp },
+  { id: "text", label: "Text", icon: Type },
   { id: "intent", label: "Intent", icon: Sparkles },
   { id: "presets", label: "Presets", icon: Palette },
 ];

@@ -1,7 +1,7 @@
 # Layers, text and blend modes: design
 
 Status: **decisions accepted as recommended (31 Dec 2026). Slice 1 built:** model and renderer,
-no interface yet.
+no interface yet. Slice 2 (the Text tool) built 1 Jan 2027.
 
 ## 1. What exists today (checked against the code)
 

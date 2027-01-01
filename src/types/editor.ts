@@ -173,6 +173,7 @@ export type ToolId =
   | "curves"
   | "crop"
   | "heal"
+  | "text"
   | "intent"
   | "presets"
   | "mask"

@@ -35,6 +35,8 @@ import { sanitizeShape } from "@/engine/image/maskShapes";
 
 type State = {
   source: SourceImage | null;
+  /** The text layer being edited. Not part of the edit or of history. */
+  activeOverlayId: string | null;
   edit: EditState;
   /** Everything Undo can return to, oldest first. */
   past: Snapshot[];
@@ -89,6 +91,7 @@ const initialState: State = {
   healMode: DEFAULT_HEAL_MODE,
   healSource: null,
   healOffset: null,
+  activeOverlayId: null,
 };
 
 type Action =
@@ -141,7 +144,8 @@ type Action =
   | { type: "setHealBrushSoftness"; value: number }
   | { type: "setHealMode"; mode: HealMode }
   | { type: "setHealSource"; source: { x: number; y: number } | null }
-  | { type: "setHealOffset"; offset: { dx: number; dy: number } | null };
+  | { type: "setHealOffset"; offset: { dx: number; dy: number } | null }
+  | { type: "setActiveOverlay"; id: string | null };
 
 /** In total, across edits and areas. Entries are cheap (they share unchanged data), so this is generous. */
 const HISTORY_LIMIT = 100;
@@ -354,6 +358,8 @@ function reducer(state: State, action: Action): State {
     // Choosing a new source starts over, so the old offset no longer applies.
     case "setHealSource":
       return { ...state, healSource: action.source, healOffset: null };
+    case "setActiveOverlay":
+      return { ...state, activeOverlayId: action.id };
     case "setHealOffset":
       return { ...state, healOffset: action.offset };
 

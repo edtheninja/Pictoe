@@ -1,3 +1,4 @@
+import { TextOverlayHandles } from "./TextOverlayHandles";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { quickValue } from "@/engine/image/quickActions";
 import { isStale, quickPreview } from "@/engine/image/quickPreview";
@@ -244,6 +245,8 @@ export function Canvas() {
       return;
     }
     if (activeTool === "crop" || activeTool === "mask" || activeTool === "heal") return;
+    // A text handle drags its layer, not the view.
+    if ((e.target as HTMLElement).closest("[data-text-handle]")) return;
     (e.target as HTMLElement).setPointerCapture(e.pointerId);
     dragRef.current = { x: e.clientX, y: e.clientY, panX: viewport.panX, panY: viewport.panY };
   };
@@ -309,6 +312,7 @@ export function Canvas() {
           {activeTool === "crop" && <CropOverlay />}
           {isMasking && <MaskOverlay />}
           {activeTool === "heal" && <HealOverlay />}
+          {activeTool === "text" && !showOriginal && <TextOverlayHandles />}
         </div>
       </div>
 

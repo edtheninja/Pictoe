@@ -107,6 +107,7 @@ type EditorApi = {
   applyEdit: (edit: Partial<EditState>) => void;
   /** Like applyEdit but records no history; wrap a gesture in begin/endInteraction to record it as one step. */
   applyEditLive: (edit: Partial<EditState>) => void;
+  setActiveOverlay: (id: string | null) => void;
   applyAdjustments: (patch: Partial<Record<AdjustmentKey, number>>) => void;
   /** The look (adjustments and curves) last copied from a photo; kept when you open another. */
   copiedLook: CopiedLook | null;
@@ -255,6 +256,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
       resetAll: () => dispatch({ type: "resetAll" }),
       applyEdit: (edit) => dispatch({ type: "applyEdit", edit }),
       applyEditLive: (edit) => dispatch({ type: "applyEdit", edit, commit: false }),
+      setActiveOverlay: (id) => dispatch({ type: "setActiveOverlay", id }),
       applyAdjustments: (patch) =>
         dispatch({
           type: "applyEdit",

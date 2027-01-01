@@ -15,6 +15,21 @@ export const FONT_STACKS: Record<OverlayFont, string> = {
 const LINE_HEIGHT = 1.2;
 const SHADOW_BLUR = 0.15; // of the font size
 
+const fontOf = (layer: TextOverlay, size: number) =>
+  `${layer.bold ? 700 : 400} ${size}px ${FONT_STACKS[layer.font]}`;
+
+let measurer: CanvasRenderingContext2D | null = null;
+
+/** The space a layer's block takes in a w by h frame, before rotation. */
+export function overlayBox(layer: TextOverlay, w: number, h: number) {
+  const size = layer.size * Math.min(w, h);
+  const lines = layer.text.split("\n");
+  measurer ??= document.createElement("canvas").getContext("2d");
+  if (measurer) measurer.font = fontOf(layer, size);
+  const widths = lines.map((line) => measurer?.measureText(line).width ?? 0);
+  return { width: Math.max(...widths), height: lines.length * size * LINE_HEIGHT };
+}
+
 export function drawOverlays(
   ctx: AnyCtx2D,
   w: number,
@@ -32,7 +47,7 @@ export function drawOverlays(
     ctx.globalCompositeOperation = layer.blend === "normal" ? "source-over" : layer.blend;
     ctx.translate(layer.x * w, layer.y * h);
     ctx.rotate((layer.angle * Math.PI) / 180);
-    ctx.font = `${layer.bold ? 700 : 400} ${size}px ${FONT_STACKS[layer.font]}`;
+    ctx.font = fontOf(layer, size);
     ctx.fillStyle = layer.color;
     ctx.textBaseline = "middle";
     ctx.textAlign = layer.align;

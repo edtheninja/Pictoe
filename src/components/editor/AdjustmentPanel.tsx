@@ -1,3 +1,4 @@
+import { TextPanel } from "@/features/text/TextPanel";
 import { PerspectiveTool } from "@/features/crop/PerspectiveTool";
 import { QuickActions } from "./QuickActions";
 import { HistogramPanel } from "./HistogramPanel";
@@ -20,6 +21,7 @@ const TITLES: Record<string, string> = {
   curves: "Curves",
   crop: "Crop & rotate",
   heal: "Heal",
+  text: "Text",
   intent: "Intent",
   presets: "Presets",
   mask: "Local areas",
@@ -73,6 +75,7 @@ export function AdjustmentPanel() {
         {tool === "presets" && <PresetsPanel />}
         {tool === "mask" && <MaskPanel />}
         {tool === "heal" && <HealPanel />}
+        {tool === "text" && <TextPanel />}
       </div>
     </section>
   );
