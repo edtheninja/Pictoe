@@ -25,7 +25,7 @@ const TOOLS: { id: ToolId; label: string; icon: React.ComponentType<{ className?
   { id: "crop", label: "Crop", icon: Crop },
   { id: "mask", label: "Local", icon: Brush },
   { id: "heal", label: "Heal", icon: Stamp },
-  { id: "text", label: "Text", icon: Type },
+  { id: "text", label: "Layers", icon: Type },
   { id: "intent", label: "Intent", icon: Sparkles },
   { id: "presets", label: "Presets", icon: Palette },
 ];

@@ -1,6 +1,7 @@
 import type { EditState, MaskLayer } from "@/types/editor";
 import type { FromWorker, ToWorker } from "./renderProtocol";
 import { recordTime } from "./profile";
+import { getAsset } from "./overlayAssets";
 
 /**
  * Main-thread side of the preview render Worker.
@@ -66,6 +67,7 @@ export class RenderClient {
   private latest: Pending | null = null;
   private inFlight: InFlight | null = null;
   private nextRequestId = 1;
+  private readonly sentAssets = new Set<string>();
   /** Exports waiting for the Worker, by request id. They never share the preview's queue. */
   private readonly exports = new Map<number, (result: ExportBlobResult | "unavailable") => void>();
   private readonly now: () => number;
@@ -154,6 +156,7 @@ export class RenderClient {
         resolve(result);
       });
       try {
+        this.sendAssets(request.edit);
         this.worker!.postMessage({
           type: "export",
           requestId,
@@ -168,6 +171,17 @@ export class RenderClient {
     });
   }
 
+  /** Messages arrive in order, so a picture sent now is there for the request that follows. */
+  private sendAssets(edit: EditState): void {
+    for (const layer of edit.overlays ?? []) {
+      if (layer.kind !== "image" || this.sentAssets.has(layer.assetId)) continue;
+      const image = getAsset(layer.assetId);
+      if (!image) continue;
+      this.worker!.postMessage({ type: "asset", id: layer.assetId, image });
+      this.sentAssets.add(layer.assetId);
+    }
+  }
+
   private pump(): void {
     if (this.inFlight || !this.sourceReady || !this.latest || !this.usable()) return;
     const pending = this.latest;
@@ -179,6 +193,7 @@ export class RenderClient {
       sourceId: this.sourceId,
       startedAt: this.now(),
     };
+    this.sendAssets(pending.request.edit);
     this.worker!.postMessage({
       type: "render",
       requestId,

@@ -1,3 +1,4 @@
+import { loadPictures } from "@/features/text/loadPictures";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useEditor } from "@/state/editor/EditorContext";
 import {
@@ -121,7 +122,11 @@ export function BatchDialog({
     if (!size) return;
     const quality = QUALITY_PRESETS.find((q) => q.key === qualityKey)!.value;
     if (mode === "session") {
-      void batch.startSession(exportablePhotos(), { format, quality, size, template });
+      const chosen = exportablePhotos();
+      // Photos that haven't been opened in this visit don't have their pictures loaded yet.
+      void Promise.all(chosen.map((p) => loadPictures(p.id, p.edit))).then(() =>
+        batch.startSession(chosen, { format, quality, size, template }),
+      );
       return;
     }
     void batch.start({

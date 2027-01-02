@@ -3,7 +3,8 @@
  * nothing bends or dims the lettering. Positions and sizes are relative to the output frame, so
  * a small preview and a full-size export match.
  */
-import type { OverlayFont, TextOverlay } from "@/types/editor";
+import type { Overlay, OverlayFont, TextOverlay } from "@/types/editor";
+import { getAsset } from "./overlayAssets";
 import type { AnyCtx2D } from "./canvasFactory";
 
 export const FONT_STACKS: Record<OverlayFont, string> = {
@@ -21,8 +22,9 @@ const fontOf = (layer: TextOverlay, size: number) =>
 let measurer: CanvasRenderingContext2D | null = null;
 
 /** The space a layer's block takes in a w by h frame, before rotation. */
-export function overlayBox(layer: TextOverlay, w: number, h: number) {
+export function overlayBox(layer: Overlay, w: number, h: number) {
   const size = layer.size * Math.min(w, h);
+  if (layer.kind === "image") return { width: size, height: size / layer.aspect };
   const lines = layer.text.split("\n");
   measurer ??= document.createElement("canvas").getContext("2d");
   if (measurer) measurer.font = fontOf(layer, size);
@@ -30,16 +32,13 @@ export function overlayBox(layer: TextOverlay, w: number, h: number) {
   return { width: Math.max(...widths), height: lines.length * size * LINE_HEIGHT };
 }
 
-export function drawOverlays(
-  ctx: AnyCtx2D,
-  w: number,
-  h: number,
-  overlays: readonly TextOverlay[],
-) {
+export function drawOverlays(ctx: AnyCtx2D, w: number, h: number, overlays: readonly Overlay[]) {
   for (const layer of overlays) {
-    if (layer.visible === false || layer.opacity <= 0 || !layer.text.trim()) continue;
+    if (layer.visible === false || layer.opacity <= 0) continue;
     const size = layer.size * Math.min(w, h);
-    const lines = layer.text.split("\n");
+    // A picture that could not be loaded is left out; the panel says so.
+    const picture = layer.kind === "image" ? getAsset(layer.assetId) : undefined;
+    if (layer.kind === "image" ? !picture : !layer.text.trim()) continue;
 
     ctx.save();
     ctx.filter = "none";
@@ -47,6 +46,13 @@ export function drawOverlays(
     ctx.globalCompositeOperation = layer.blend === "normal" ? "source-over" : layer.blend;
     ctx.translate(layer.x * w, layer.y * h);
     ctx.rotate((layer.angle * Math.PI) / 180);
+    if (layer.kind === "image") {
+      const height = size / layer.aspect;
+      ctx.drawImage(picture!, -size / 2, -height / 2, size, height);
+      ctx.restore();
+      continue;
+    }
+    const lines = layer.text.split("\n");
     ctx.font = fontOf(layer, size);
     ctx.fillStyle = layer.color;
     ctx.textBaseline = "middle";

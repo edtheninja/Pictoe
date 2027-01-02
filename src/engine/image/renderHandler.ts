@@ -1,5 +1,6 @@
 import type { EditState, HealStroke, MaskLayer, MaskStroke } from "@/types/editor";
 import type { FromWorker, ToWorker } from "./renderProtocol";
+import { registerAsset } from "./overlayAssets";
 import { internStrokes } from "./strokeInterning";
 
 /**
@@ -125,6 +126,10 @@ export function createRenderHandler<T extends RenderTargetLike>(deps: RenderHand
           width: message.width,
           height: message.height,
         };
+        return;
+      }
+      case "asset": {
+        registerAsset(message.id, message.image);
         return;
       }
       case "clearSource": {

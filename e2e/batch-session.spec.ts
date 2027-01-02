@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
-import { IMAGE } from "./helpers";
-import { exposure, openPhoto, openPhotos, threePhotos } from "./photoHelpers";
+import { IMAGE, pixelAt } from "./helpers";
+import { exposure, heading, openPhoto, openPhotos, solidPng, threePhotos } from "./photoHelpers";
 
 /**
  * Batch export of the whole session (docs/filmstrip-design.md, D8): every photo in the library is
@@ -140,4 +140,45 @@ test("the photo that is open is not changed by saving, and the choice goes back 
   await expect(dialog(page)).toBeHidden();
   await page.getByRole("button", { name: "Adjust", exact: true }).click(); // Presets was showing
   await expect(exposure(page)).toHaveAttribute("aria-valuenow", "100");
+});
+
+test("a picture layer is exported even when its photo was not opened in this visit", async ({
+  page,
+}) => {
+  const [red, , blue] = await threePhotos(page);
+  const yellow = await solidPng(page, [240, 230, 20]);
+  await openPhotos(page, [red!, blue!]);
+  await page
+    .getByRole("navigation", { name: "Editing tools" })
+    .getByRole("button", { name: "Layers", exact: true })
+    .click();
+  await page
+    .getByLabel("Picture file")
+    .setInputFiles({ name: "logo.png", mimeType: "image/png", buffer: yellow });
+  await expect.poll(async () => (await pixelAt(page, { x: 0.5, y: 0.5 }))[1]).toBeGreaterThan(180);
+  await openPhoto(page, "blue.png");
+  await page.waitForTimeout(1500); // autosave is debounced
+  await page.reload({ waitUntil: "networkidle" });
+  await expect(heading(page, "blue.png")).toBeVisible();
+
+  await openBatch(page);
+  await dialog(page)
+    .getByLabel(/Every photo in this session/)
+    .check();
+  await dialog(page).getByRole("button", { name: "Save 2 photos" }).click();
+  await expect(dialog(page).getByText("2 photos saved.")).toBeVisible({ timeout: 60_000 });
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    dialog(page).getByRole("button", { name: "Download zip" }).click(),
+  ]);
+  const files = readZip(await readFile((await download.path())!));
+  const centre = await page.evaluate(async (base64) => {
+    const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+    const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/jpeg" }));
+    const ctx = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d")!;
+    ctx.drawImage(bitmap, 0, 0);
+    return [...ctx.getImageData(bitmap.width / 2, bitmap.height / 2, 1, 1).data];
+  }, files[0]!.data.toString("base64"));
+  expect(centre[0]).toBeGreaterThan(200);
+  expect(centre[1]).toBeGreaterThan(180); // yellow picture over the red photo
 });

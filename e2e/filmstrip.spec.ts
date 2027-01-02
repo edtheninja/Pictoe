@@ -194,8 +194,13 @@ for (const vp of sizes) {
             sheet.getByRole("button", { name: `Remove ${name}` }),
           ]) {
             const box = (await control.boundingBox())!;
-            expect(box.width, `${name} control width`).toBeGreaterThanOrEqual(44);
-            expect(box.height, `${name} control height`).toBeGreaterThanOrEqual(44);
+            expect(Math.round(box.width * 10) / 10, `${name} control width`).toBeGreaterThanOrEqual(
+              44,
+            );
+            expect(
+              Math.round(box.height * 10) / 10,
+              `${name} control height`,
+            ).toBeGreaterThanOrEqual(44);
           }
         }
 

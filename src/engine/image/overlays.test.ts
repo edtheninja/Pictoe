@@ -3,6 +3,7 @@ import type { TextOverlay } from "@/types/editor";
 import { normalizeEdit, normalizeOverlays } from "@/engine/storage/sessionSchema";
 import { summarizeEditChange } from "@/state/editor/historyLabels";
 import type { AnyCtx2D } from "./canvasFactory";
+import { registerAsset } from "./overlayAssets";
 import { drawOverlays } from "./overlays";
 
 const layer: TextOverlay = {
@@ -69,7 +70,7 @@ describe("text layers", () => {
       { id: "c", kind: "shape" },
     ]);
     expect(fixed).toMatchObject({ size: 1, blend: "normal", color: "#ffffff", opacity: 100 });
-    expect(fixed!.text).toHaveLength(200);
+    expect((fixed as TextOverlay).text).toHaveLength(200);
     expect(normalizeOverlays(Array.from({ length: 30 }, () => layer))).toHaveLength(10);
   });
 
@@ -82,5 +83,37 @@ describe("text layers", () => {
     expect(summarizeEditChange(added, { ...before, overlays: [{ ...layer, x: 0 }] })).toBe(
       "Edited text",
     );
+  });
+});
+
+describe("picture layers", () => {
+  const picture = {
+    id: "p",
+    kind: "image" as const,
+    assetId: "asset-1",
+    aspect: 2,
+    x: 0.5,
+    y: 0.5,
+    angle: 0,
+    opacity: 100,
+    blend: "screen" as const,
+    size: 0.4,
+  };
+
+  it("is kept, one per photo, and named in history", () => {
+    expect(normalizeOverlays([picture, { ...picture, id: "q" }])).toEqual([picture]);
+    expect(normalizeOverlays([{ ...picture, assetId: "" }])).toEqual([]);
+    const before = normalizeEdit({});
+    expect(summarizeEditChange(before, { ...before, overlays: [picture] })).toBe("Added picture");
+  });
+
+  it("is left out when its bytes are not loaded, and drawn at its aspect when they are", () => {
+    const { ctx, calls } = recorder();
+    drawOverlays(ctx, 400, 200, [picture]);
+    expect(calls).toEqual([]);
+    const image = {} as ImageBitmap;
+    registerAsset("asset-1", image);
+    drawOverlays(ctx, 400, 200, [picture]);
+    expect(calls).toContainEqual(["drawImage", image, -40, -20, 80, 40]);
   });
 });

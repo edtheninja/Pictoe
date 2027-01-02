@@ -34,7 +34,10 @@ import {
   editorReducer,
   type EditorState,
 } from "./editorReducer";
-import { saveActivePhoto } from "@/engine/storage/library";
+import { saveActivePhoto, saveStoredAsset } from "@/engine/storage/library";
+import { registerAsset } from "@/engine/image/overlayAssets";
+import { newLayerId, putPicture } from "@/features/text/layers";
+import { PictureError, preparePicture } from "@/features/text/picture";
 import { idFor } from "@/state/library/photoIds";
 import {
   usePhotoLibrary,
@@ -108,6 +111,8 @@ type EditorApi = {
   /** Like applyEdit but records no history; wrap a gesture in begin/endInteraction to record it as one step. */
   applyEditLive: (edit: Partial<EditState>) => void;
   setActiveOverlay: (id: string | null) => void;
+  /** Adds or replaces the photo's logo or sticker. Gives what went wrong, or null. */
+  addPicture: (file: File) => Promise<string | null>;
   applyAdjustments: (patch: Partial<Record<AdjustmentKey, number>>) => void;
   /** The look (adjustments and curves) last copied from a photo; kept when you open another. */
   copiedLook: CopiedLook | null;
@@ -257,6 +262,33 @@ export function EditorProvider({ children }: { children: ReactNode }) {
       applyEdit: (edit) => dispatch({ type: "applyEdit", edit }),
       applyEditLive: (edit) => dispatch({ type: "applyEdit", edit, commit: false }),
       setActiveOverlay: (id) => dispatch({ type: "setActiveOverlay", id }),
+      addPicture: async (file) => {
+        const { source } = stateRef.current;
+        if (!source) return null;
+        try {
+          const picture = await preparePicture(file);
+          // Another photo may have been opened while this one was being read.
+          if (stateRef.current.source !== source) return null;
+          const assetId = newLayerId();
+          registerAsset(assetId, picture.image);
+          void saveStoredAsset(idFor(source), assetId, picture.blob).then((result) => {
+            if (!result.ok) reportSave(result);
+          });
+          const next = putPicture(
+            stateRef.current.edit.overlays,
+            newLayerId(),
+            assetId,
+            picture.aspect,
+          );
+          dispatch({ type: "applyEdit", edit: { overlays: next.layers } });
+          dispatch({ type: "setActiveOverlay", id: next.id });
+          return null;
+        } catch (error) {
+          return error instanceof PictureError
+            ? error.message
+            : "Pictoe couldn't add that picture.";
+        }
+      },
       applyAdjustments: (patch) =>
         dispatch({
           type: "applyEdit",
@@ -321,7 +353,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
       setHealSource: (source) => dispatch({ type: "setHealSource", source }),
       setHealOffset: (offset) => dispatch({ type: "setHealOffset", offset }),
     }),
-    [state, copiedLook, library, beginInteraction, endInteraction, cancelInteraction],
+    [state, copiedLook, library, reportSave, beginInteraction, endInteraction, cancelInteraction],
   );
 
   return <EditorContext.Provider value={api}>{children}</EditorContext.Provider>;

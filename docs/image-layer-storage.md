@@ -1,7 +1,7 @@
 # Image layer: how it is stored
 
-Status: **proposed, waiting for decisions.** Follows `layers-design.md` (one logo or sticker per
-photo). Nothing is built.
+Status: **decisions accepted as recommended, and built (1 Jan 2027).** Follows `layers-design.md` (one logo or sticker per
+photo).
 
 ## The problem
 

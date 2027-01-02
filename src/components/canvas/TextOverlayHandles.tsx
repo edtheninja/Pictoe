@@ -4,7 +4,7 @@ import { frameOf, frameOutputSize } from "@/engine/image/maskSpace";
 import { overlayBox } from "@/engine/image/overlays";
 import { nudged, updateLayer } from "@/features/text/layers";
 import { leaveField } from "@/features/text/leaveField";
-import type { TextOverlay } from "@/types/editor";
+import type { Overlay } from "@/types/editor";
 
 const STEP = 0.005;
 const BIG_STEP = 0.05;
@@ -15,7 +15,7 @@ const ARROWS: Record<string, [number, number]> = {
   ArrowDown: [0, 1],
 };
 
-type Drag = { pointer: number; x: number; y: number; layer: TextOverlay };
+type Drag = { pointer: number; x: number; y: number; layer: Overlay };
 
 /**
  * A handle over each text layer: drag it, or focus it and use the arrow keys. The lettering
@@ -39,7 +39,7 @@ export function TextOverlayHandles() {
 
   const size = frameOutputSize(frameOf(source.width, source.height, edit));
 
-  const move = (layer: TextOverlay, dx: number, dy: number) => ({
+  const move = (layer: Overlay, dx: number, dy: number) => ({
     overlays: updateLayer(edit.overlays, layer.id, nudged(layer, dx, dy)),
   });
 
@@ -68,7 +68,9 @@ export function TextOverlayHandles() {
             key={layer.id}
             type="button"
             data-text-handle
-            aria-label={`Move text: ${layer.text.trim() || "empty"}`}
+            aria-label={
+              layer.kind === "image" ? "Move picture" : `Move text: ${layer.text.trim() || "empty"}`
+            }
             aria-pressed={selected}
             className={`pointer-events-auto absolute min-h-6 min-w-6 cursor-move touch-none border ${
               selected ? "border-dashed border-accent" : "border-transparent"

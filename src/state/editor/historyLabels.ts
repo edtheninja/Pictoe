@@ -25,7 +25,10 @@ export const NO_CHANGE = "No change";
 export function summarizeEditChange(prev: EditState, next: EditState): string {
   if (JSON.stringify(prev.overlays) !== JSON.stringify(next.overlays)) {
     const change = (next.overlays?.length ?? 0) - (prev.overlays?.length ?? 0);
-    return change > 0 ? "Added text" : change < 0 ? "Deleted text" : "Edited text";
+    const pictures = (e: EditState) =>
+      JSON.stringify(e.overlays?.filter((l) => l.kind === "image"));
+    const what = pictures(prev) === pictures(next) ? "text" : "picture";
+    return `${change > 0 ? "Added" : change < 0 ? "Deleted" : "Edited"} ${what}`;
   }
   if (prev.perspectiveV !== next.perspectiveV || prev.perspectiveH !== next.perspectiveH) {
     return "Perspective";

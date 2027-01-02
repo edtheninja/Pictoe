@@ -129,11 +129,10 @@ export const OVERLAY_BLENDS: readonly OverlayBlend[] = [
 export const MAX_OVERLAYS = 10;
 export const MAX_OVERLAY_TEXT = 200;
 
-/** Text placed on the finished picture. See docs/layers-design.md. */
-export type TextOverlay = {
+/** What every layer on the finished picture has. See docs/layers-design.md. */
+type OverlayBase = {
   id: string;
-  kind: "text";
-  /** Centre of the block, 0 to 1 of the finished (cropped) frame. */
+  /** Centre, 0 to 1 of the finished (cropped) frame. */
   x: number;
   y: number;
   angle: number; // degrees clockwise
@@ -141,15 +140,29 @@ export type TextOverlay = {
   blend: OverlayBlend;
   /** Only stored when false. */
   visible?: boolean;
+  /** Fraction of the frame's shorter side: the font size for text, the width for a picture. */
+  size: number;
+};
+
+export type TextOverlay = OverlayBase & {
+  kind: "text";
   text: string;
   font: OverlayFont;
-  /** Font size as a fraction of the frame's shorter side. */
-  size: number;
   color: string; // #rrggbb
   bold: boolean;
   align: OverlayAlign;
   shadow: boolean;
 };
+
+/** A logo or sticker. Its bytes are stored apart from the edit, one per photo in a layer list. */
+export type ImageOverlay = OverlayBase & {
+  kind: "image";
+  assetId: string;
+  /** Width divided by height. */
+  aspect: number;
+};
+
+export type Overlay = TextOverlay | ImageOverlay;
 
 export type EditState = {
   adjustments: Adjustments;
@@ -161,7 +174,7 @@ export type EditState = {
   perspectiveH: number;
   healStrokes: HealStroke[];
   curves: CurvesState;
-  overlays: TextOverlay[];
+  overlays: Overlay[];
 };
 
 export type Viewport = { zoom: number; panX: number; panY: number };

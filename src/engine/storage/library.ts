@@ -49,6 +49,8 @@ export const LEGACY_KEY = "current";
 export const photoKey = (id: string) => `photo:${id}`;
 export const thumbKey = (id: string) => `thumb:${id}`;
 export const versionsKey = (id: string) => `versions:${id}`;
+const assetPrefix = (photoId: string) => `asset:${photoId}:`;
+export const assetKey = (photoId: string, assetId: string) => assetPrefix(photoId) + assetId;
 
 export type SaveResult = { ok: true } | { ok: false; reason: "quota" | "failed" };
 
@@ -181,12 +183,76 @@ export async function writeThumbnail(kv: Kv, id: string, thumbnail: Blob): Promi
   await kv.put(thumbKey(id), thumbnail);
 }
 
+// ---------------------------------------------------------------------------------------------
+// Pictures used by image layers, stored once each as bytes. See docs/image-layer-storage.md.
+
+export async function saveAsset(
+  kv: Kv,
+  photoId: string,
+  assetId: string,
+  blob: Blob,
+): Promise<SaveResult> {
+  try {
+    const record = { type: blob.type, bytes: await blob.arrayBuffer() };
+    await kv.put(assetKey(photoId, assetId), record);
+    return { ok: true };
+  } catch (error) {
+    console.warn("[pictoe] could not save a picture:", error);
+    return { ok: false, reason: isQuota(error) ? "quota" : "failed" };
+  }
+}
+
+/** The stored pictures among `ids`. One that is missing or unreadable is simply not there. */
+export async function readAssets(kv: Kv, photoId: string, ids: readonly string[]) {
+  const found = new Map<string, Blob>();
+  for (const id of ids) {
+    const stored = await kv.get(assetKey(photoId, id));
+    if (isRecord(stored) && stored["bytes"] instanceof ArrayBuffer) {
+      found.set(id, new Blob([stored["bytes"]], { type: String(stored["type"]) }));
+    }
+  }
+  return found;
+}
+
+/**
+ * Called when a photo is opened: deletes its pictures that nothing names any more (not `inUse`,
+ * not the saved edit, not a Version), and returns the ones in use. Any failed read throws before
+ * a single delete.
+ */
+export async function openStoredAssets(kv: Kv, photoId: string, inUse: readonly string[]) {
+  const prefix = assetPrefix(photoId);
+  const keys = (await kv.keys()).filter((key) => key.startsWith(prefix));
+  if (keys.length > 0) {
+    const versions = normalizeVersions(await kv.get(versionsKey(photoId)));
+    const record = await kv.get(photoKey(photoId));
+    const edits = [...versions.map((v) => v.edit), isRecord(record) ? record["edit"] : null];
+    const named = new Set(inUse);
+    for (const edit of edits) {
+      if (!isRecord(edit) || !Array.isArray(edit["overlays"])) continue;
+      for (const layer of edit["overlays"] as unknown[]) {
+        if (isRecord(layer) && typeof layer["assetId"] === "string") named.add(layer["assetId"]);
+      }
+    }
+    for (const key of keys) {
+      if (!named.has(key.slice(prefix.length))) await kv.delete(key);
+    }
+  }
+  return readAssets(kv, photoId, inUse);
+}
+
+const deleteAssets = async (kv: Kv, photoId: string) => {
+  const prefix = assetPrefix(photoId);
+  const keys = (await kv.keys()).filter((key) => key.startsWith(prefix));
+  await Promise.allSettled(keys.map((key) => kv.delete(key)));
+};
+
 /** Removes a photo, its thumbnail, and its place in the index. */
 export async function removePhoto(kv: Kv, id: string): Promise<void> {
   await kv.delete(photoKey(id));
   await kv.delete(thumbKey(id));
   await kv.delete(versionsKey(id));
   await kv.delete(originalKey(id));
+  await deleteAssets(kv, id);
   settled.get(kv)?.delete(id);
   const meta = await readMeta(kv);
   if (meta) {
@@ -375,6 +441,7 @@ export async function removeStored(
   await Promise.allSettled(
     [photoKey(id), thumbKey(id), versionsKey(id), originalKey(id)].map((key) => kv.delete(key)),
   );
+  await deleteAssets(kv, id).catch(() => {}); // left behind only takes up room
   return saveIndex(
     kv,
     order.filter((other) => other !== id),
@@ -447,7 +514,8 @@ export async function clearAll(kv: Kv): Promise<void> {
       key.startsWith("photo:") ||
       key.startsWith("thumb:") ||
       key.startsWith("versions:") ||
-      key.startsWith("original:"),
+      key.startsWith("original:") ||
+      key.startsWith("asset:"),
   );
   settled.delete(kv);
   await Promise.allSettled(ours.map((key) => kv.delete(key)));
@@ -492,6 +560,17 @@ export const loadActivePhoto = () => withStore<LoadedPhoto | null>(null, (kv) =>
 
 export const saveActivePhoto = (id: string, session: SavedSession) =>
   withStore<SaveResult>({ ok: false, reason: "failed" }, (kv) => saveActive(kv, id, session));
+
+export const saveStoredAsset = (photoId: string, assetId: string, blob: Blob) =>
+  withStore<SaveResult>({ ok: false, reason: "failed" }, (kv) =>
+    saveAsset(kv, photoId, assetId, blob),
+  );
+
+export const openAssets = (photoId: string, inUse: readonly string[]) =>
+  withStore(new Map<string, Blob>(), (kv) => openStoredAssets(kv, photoId, inUse));
+
+export const loadAssets = (photoId: string, ids: readonly string[]) =>
+  withStore(new Map<string, Blob>(), (kv) => readAssets(kv, photoId, ids));
 
 export const clearLibraryStorage = () => withStore<void>(undefined, (kv) => clearAll(kv));
 

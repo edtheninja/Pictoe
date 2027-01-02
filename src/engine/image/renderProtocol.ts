@@ -5,6 +5,8 @@ import type { EditState, MaskLayer } from "@/types/editor";
 export type ToWorker =
   /** Replaces the Worker's source image. The bitmap is transferred, not copied. */
   | { type: "setSource"; sourceId: number; bitmap: ImageBitmap; width: number; height: number }
+  /** A picture an image layer points to. Sent once, before the first render that needs it. */
+  | { type: "asset"; id: string; image: ImageBitmap }
   /** Frees the Worker's source image (the editor was cleared). */
   | { type: "clearSource" }
   | {

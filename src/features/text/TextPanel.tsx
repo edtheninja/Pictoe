@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import * as Slider from "@radix-ui/react-slider";
-import { ArrowDown, ArrowUp, Eye, EyeOff, Plus, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Eye, EyeOff, ImagePlus, Plus, Trash2 } from "lucide-react";
 import { useEditor } from "@/state/editor/EditorContext";
 import {
   MAX_OVERLAYS,
@@ -9,9 +9,19 @@ import {
   type OverlayAlign,
   type OverlayBlend,
   type OverlayFont,
-  type TextOverlay,
+  type Overlay,
 } from "@/types/editor";
-import { addLayer, moveLayer, newLayerId, newTextLayer, removeLayer, updateLayer } from "./layers";
+import { getAsset } from "@/engine/image/overlayAssets";
+import { PICTURE_TYPES } from "./picture";
+import {
+  addLayer,
+  moveLayer,
+  newLayerId,
+  newTextLayer,
+  removeLayer,
+  updateLayer,
+  type LayerPatch,
+} from "./layers";
 import { leaveField } from "./leaveField";
 
 const BLEND_NAMES: Record<OverlayBlend, string> = {
@@ -34,10 +44,13 @@ const iconButton =
   "grid h-7 w-7 shrink-0 place-items-center rounded-md text-text-muted hover:text-text-primary disabled:opacity-30";
 
 export function TextPanel() {
-  const { state, applyEdit, setActiveOverlay } = useEditor();
+  const { state, applyEdit, setActiveOverlay, addPicture } = useEditor();
+  const picker = useRef<HTMLInputElement>(null);
+  const [problem, setProblem] = useState<string | null>(null);
   const layers = state.edit.overlays;
   const active = layers.find((l) => l.id === state.activeOverlayId) ?? null;
-  const set = (overlays: TextOverlay[]) => applyEdit({ overlays });
+  const set = (overlays: Overlay[]) => applyEdit({ overlays });
+  const hasPicture = layers.some((l) => l.kind === "image");
 
   const add = () => {
     const layer = newTextLayer(newLayerId());
@@ -55,14 +68,40 @@ export function TextPanel() {
       >
         <Plus className="h-4 w-4" /> Add text
       </button>
+      <button
+        type="button"
+        onClick={() => picker.current?.click()}
+        disabled={!hasPicture && layers.length >= MAX_OVERLAYS}
+        className="flex items-center justify-center gap-sm rounded-md bg-surface-elevated px-md py-2 text-[13px] text-text-primary disabled:opacity-40"
+      >
+        <ImagePlus className="h-4 w-4" /> {hasPicture ? "Replace picture" : "Add picture"}
+      </button>
+      <input
+        ref={picker}
+        type="file"
+        accept={PICTURE_TYPES.join(",")}
+        aria-label="Picture file"
+        className="hidden"
+        onChange={async (e) => {
+          const file = e.target.files?.[0];
+          e.target.value = ""; // so the same file can be chosen again
+          if (file) setProblem(await addPicture(file));
+        }}
+      />
+      {problem && (
+        <p role="alert" className="text-[12px] text-danger">
+          {problem}
+        </p>
+      )}
       {layers.length >= MAX_OVERLAYS && (
-        <p className="text-[12px] text-text-muted">A photo can hold {MAX_OVERLAYS} text layers.</p>
+        <p className="text-[12px] text-text-muted">A photo can hold {MAX_OVERLAYS} layers.</p>
       )}
 
-      <ul aria-label="Text layers" className="flex flex-col">
+      <ul aria-label="Layers" className="flex flex-col">
         {/* Topmost first, as they appear on the photo. */}
         {[...layers].reverse().map((layer) => {
-          const name = layer.text.trim().split("\n")[0] || "Empty text";
+          const name =
+            layer.kind === "image" ? "Picture" : layer.text.trim().split("\n")[0] || "Empty text";
           const hidden = layer.visible === false;
           return (
             <li key={layer.id} className="flex items-center gap-xs">
@@ -118,9 +157,9 @@ export function TextPanel() {
   );
 }
 
-function LayerFields({ layer }: { layer: TextOverlay }) {
+function LayerFields({ layer }: { layer: Overlay }) {
   const { state, applyEdit, applyEditLive, beginInteraction, endInteraction } = useEditor();
-  const patch = (change: Partial<TextOverlay>, live = false) =>
+  const patch = (change: LayerPatch, live = false) =>
     (live ? applyEditLive : applyEdit)({
       overlays: updateLayer(state.edit.overlays, layer.id, change),
     });
@@ -129,28 +168,37 @@ function LayerFields({ layer }: { layer: TextOverlay }) {
 
   return (
     <div className="flex flex-col gap-sm border-t border-border pt-sm">
-      <textarea
-        aria-label="Text"
-        rows={2}
-        maxLength={MAX_OVERLAY_TEXT}
-        value={layer.text}
-        onChange={(e) => patch({ text: e.target.value }, true)}
-        className={field}
-        {...oneStep}
-      />
-      <div className="grid grid-cols-2 gap-sm">
-        <select
-          aria-label="Font"
-          value={layer.font}
-          onChange={(e) => patch({ font: e.target.value as OverlayFont })}
+      {layer.kind === "text" && (
+        <textarea
+          aria-label="Text"
+          rows={2}
+          maxLength={MAX_OVERLAY_TEXT}
+          value={layer.text}
+          onChange={(e) => patch({ text: e.target.value }, true)}
           className={field}
-        >
-          {Object.entries(FONT_NAMES).map(([value, name]) => (
-            <option key={value} value={value}>
-              {name}
-            </option>
-          ))}
-        </select>
+          {...oneStep}
+        />
+      )}
+      {layer.kind === "image" && !getAsset(layer.assetId) && (
+        <p role="alert" className="text-[12px] text-danger">
+          This picture could not be loaded. Replace or delete it.
+        </p>
+      )}
+      <div className="grid grid-cols-2 gap-sm">
+        {layer.kind === "text" && (
+          <select
+            aria-label="Font"
+            value={layer.font}
+            onChange={(e) => patch({ font: e.target.value as OverlayFont })}
+            className={field}
+          >
+            {Object.entries(FONT_NAMES).map(([value, name]) => (
+              <option key={value} value={value}>
+                {name}
+              </option>
+            ))}
+          </select>
+        )}
         <select
           aria-label="Blend mode"
           value={layer.blend}
@@ -164,54 +212,56 @@ function LayerFields({ layer }: { layer: TextOverlay }) {
           ))}
         </select>
       </div>
-      <div className="flex flex-wrap items-center gap-xs">
-        <input
-          type="color"
-          aria-label="Text colour"
-          value={layer.color}
-          onChange={(e) => patch({ color: e.target.value }, true)}
-          className="h-7 w-9 rounded-md border border-border bg-transparent"
-          {...oneStep}
-        />
-        <button
-          type="button"
-          aria-pressed={layer.bold}
-          onClick={() => patch({ bold: !layer.bold })}
-          className={chip(layer.bold)}
-        >
-          Bold
-        </button>
-        <button
-          type="button"
-          aria-pressed={layer.shadow}
-          onClick={() => patch({ shadow: !layer.shadow })}
-          className={chip(layer.shadow)}
-        >
-          Shadow
-        </button>
-        {ALIGNS.map((align) => (
+      {layer.kind === "text" && (
+        <div className="flex flex-wrap items-center gap-xs">
+          <input
+            type="color"
+            aria-label="Text colour"
+            value={layer.color}
+            onChange={(e) => patch({ color: e.target.value }, true)}
+            className="h-7 w-9 rounded-md border border-border bg-transparent"
+            {...oneStep}
+          />
           <button
-            key={align}
             type="button"
-            aria-label={`Align ${align}`}
-            aria-pressed={layer.align === align}
-            onClick={() => patch({ align })}
-            className={chip(layer.align === align)}
+            aria-pressed={layer.bold}
+            onClick={() => patch({ bold: !layer.bold })}
+            className={chip(layer.bold)}
           >
-            {align}
+            Bold
           </button>
-        ))}
-      </div>
+          <button
+            type="button"
+            aria-pressed={layer.shadow}
+            onClick={() => patch({ shadow: !layer.shadow })}
+            className={chip(layer.shadow)}
+          >
+            Shadow
+          </button>
+          {ALIGNS.map((align) => (
+            <button
+              key={align}
+              type="button"
+              aria-label={`Align ${align}`}
+              aria-pressed={layer.align === align}
+              onClick={() => patch({ align })}
+              className={chip(layer.align === align)}
+            >
+              {align}
+            </button>
+          ))}
+        </div>
+      )}
       <LayerSlider
-        label="Text size"
+        label="Layer size"
         caption="Size"
         min={1}
-        max={50}
+        max={layer.kind === "image" ? 150 : 50}
         value={Math.round(layer.size * 100)}
         onChange={(v) => patch({ size: v / 100 }, true)}
       />
       <LayerSlider
-        label="Text rotation"
+        label="Layer rotation"
         caption="Rotate"
         min={-180}
         max={180}
@@ -219,7 +269,7 @@ function LayerFields({ layer }: { layer: TextOverlay }) {
         onChange={(angle) => patch({ angle }, true)}
       />
       <LayerSlider
-        label="Text opacity"
+        label="Layer opacity"
         caption="Opacity"
         min={0}
         max={100}

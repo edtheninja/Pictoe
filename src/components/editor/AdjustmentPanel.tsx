@@ -21,7 +21,7 @@ const TITLES: Record<string, string> = {
   curves: "Curves",
   crop: "Crop & rotate",
   heal: "Heal",
-  text: "Text",
+  text: "Layers",
   intent: "Intent",
   presets: "Presets",
   mask: "Local areas",

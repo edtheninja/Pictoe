@@ -6,7 +6,7 @@ import {
   MAX_OVERLAYS,
   MAX_OVERLAY_TEXT,
   OVERLAY_BLENDS,
-  type TextOverlay,
+  type Overlay,
   DEFAULT_LOCAL_ADJUSTMENTS,
   LOCAL_ADJUSTMENT_DEFS,
   type Adjustments,
@@ -43,10 +43,10 @@ import { normalizeCurves } from "@/engine/image/curves";
  * add the step here, with a fixture of the previous format in sessionSchema.test.ts.
  *
  * Versions: 0 = saves from before this field existed (the mask-space flag was the only marker),
- * 1 = adds `schemaVersion`, 2 = adds `edit.overlays` (text layers; absent means none). A save from a NEWER build is restored as far as this build understands
+ * 1 = adds `schemaVersion`, 2 = adds `edit.overlays` (text layers; absent means none), 3 = image layers. A save from a NEWER build is restored as far as this build understands
  * it; fields this build doesn't know are lost the next time autosave overwrites it.
  */
-export const SESSION_SCHEMA_VERSION = 2;
+export const SESSION_SCHEMA_VERSION = 3;
 
 export type NormalizedSession = {
   edit: EditState;
@@ -199,28 +199,41 @@ export function normalizeMaskLayers(raw: unknown, makeId: () => string): MaskLay
   return out;
 }
 
-export function normalizeOverlays(raw: unknown): TextOverlay[] {
+export function normalizeOverlays(raw: unknown): Overlay[] {
   if (!Array.isArray(raw)) return [];
   const oneOf = <T extends string>(v: unknown, allowed: readonly T[], fallback: T) =>
     allowed.includes(v as T) ? (v as T) : fallback;
+  let pictures = 0;
   return raw
-    .flatMap((item: unknown): TextOverlay[] => {
-      if (!isRecord(item) || item["kind"] !== "text") return [];
-      const { id, text, color } = item;
-      if (typeof id !== "string" || !id || typeof text !== "string") return [];
+    .flatMap((item: unknown): Overlay[] => {
+      if (!isRecord(item) || typeof item["id"] !== "string" || !item["id"]) return [];
+      const base = {
+        id: item["id"],
+        x: num(item["x"], 0.5, 0, 1),
+        y: num(item["y"], 0.5, 0, 1),
+        angle: num(item["angle"], 0, -180, 180),
+        opacity: num(item["opacity"], 100, 0, 100),
+        blend: oneOf(item["blend"], OVERLAY_BLENDS, "normal"),
+        ...(item["visible"] === false ? { visible: false } : {}),
+      };
+      if (item["kind"] === "image") {
+        const { assetId } = item;
+        // One picture per photo.
+        if (typeof assetId !== "string" || !assetId || pictures++ > 0) return [];
+        const size = num(item["size"], 0.25, 0.01, 1.5);
+        return [
+          { ...base, kind: "image", size, assetId, aspect: num(item["aspect"], 1, 0.01, 100) },
+        ];
+      }
+      const { text, color } = item;
+      if (item["kind"] !== "text" || typeof text !== "string") return [];
       return [
         {
-          id,
+          ...base,
           kind: "text",
-          x: num(item["x"], 0.5, 0, 1),
-          y: num(item["y"], 0.5, 0, 1),
-          angle: num(item["angle"], 0, -180, 180),
-          opacity: num(item["opacity"], 100, 0, 100),
-          blend: oneOf(item["blend"], OVERLAY_BLENDS, "normal"),
-          ...(item["visible"] === false ? { visible: false } : {}),
+          size: num(item["size"], 0.08, 0.01, 1),
           text: text.slice(0, MAX_OVERLAY_TEXT),
           font: oneOf(item["font"], ["sans", "serif", "mono"], "sans"),
-          size: num(item["size"], 0.08, 0.01, 1),
           color: typeof color === "string" && /^#[0-9a-f]{6}$/i.test(color) ? color : "#ffffff",
           bold: item["bold"] === true,
           align: oneOf(item["align"], ["left", "center", "right"], "center"),

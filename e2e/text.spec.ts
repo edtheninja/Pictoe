@@ -31,7 +31,7 @@ const handle = (page: Page) => page.getByRole("button", { name: /^Move text:/ })
 const textButton = (page: Page) =>
   page
     .getByRole("navigation", { name: "Editing tools" })
-    .getByRole("button", { name: "Text", exact: true });
+    .getByRole("button", { name: "Layers", exact: true });
 
 async function addText(page: Page, words: string) {
   await textButton(page).click();

@@ -6,6 +6,7 @@
  * Only one photo is ever decoded and open. Every other photo is a Blob in the library (and in
  * storage); switching swaps which one the editor holds.
  */
+import { openPictures } from "@/features/text/loadPictures";
 import { editWithLook, loadBatch, planUndo, saveBatch, type BatchRecord } from "./batchApply";
 import type { CopiedLook, PasteGroup } from "@/engine/image/editClipboard";
 import {
@@ -209,6 +210,11 @@ export function usePhotoLibrary({ state, stateRef, dispatch }: Args) {
   const openEntry = useCallback(async (entry: LibraryPhoto): Promise<Opened> => {
     const { element, url } = await decodeBlob(entry.blob);
     try {
+      // Before the photo is shown, so its first render already has them.
+      await openPictures(entry.id, [
+        entry.edit,
+        ...[...entry.past, ...entry.future].map((s) => s.edit),
+      ]);
       const source: SourceImage = {
         element,
         width: element.naturalWidth,
