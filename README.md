@@ -188,7 +188,7 @@ The project is in early development. Before a larger change, read [PRD.md](./PRD
 
 ## Licence
 
-Not yet specified.
+All rights reserved. See [LICENSE](LICENSE).
 
 ---
 
